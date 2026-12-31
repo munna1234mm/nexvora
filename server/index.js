@@ -2116,37 +2116,98 @@ function escapeHtmlAttr(str) {
     .replace(/>/g, '&gt;');
 }
 
-// Serve built React Frontend (SPA) with dynamic Telegram OpenGraph tags for /method/:id
+function getBaseUrl(req) {
+  const configured = (process.env.PUBLIC_URL || '').trim().replace(/\/$/, '');
+  if (configured) return configured;
+  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+  const host = req.headers['x-forwarded-host'] || req.get('host') || 'nexvora.cv';
+  return `${proto}://${host}`;
+}
+
+function injectOpenGraph(html, { title, description, url, imageUrl }) {
+  const safeTitle = escapeHtmlAttr(title);
+  const safeDesc = escapeHtmlAttr(description);
+  const safeUrl = escapeHtmlAttr(url);
+  const safeImg = escapeHtmlAttr(imageUrl);
+
+  // Strip default OG/title tags so Telegram reads our exact dynamic tags cleanly
+  let cleaned = html
+    .replace(/<title>[\s\S]*?<\/title>/i, '')
+    .replace(/<meta[^>]+(?:property="og:|name="twitter:|name="description")[^>]*>/gi, '');
+
+  const metaBlock = `
+    <title>${safeTitle}</title>
+    <meta name="description" content="${safeDesc}" />
+    <meta property="og:site_name" content="Nexvora VIP" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="${safeUrl}" />
+    <meta property="og:title" content="${safeTitle}" />
+    <meta property="og:description" content="${safeDesc}" />
+    <meta property="og:image" content="${safeImg}" />
+    <meta property="og:image:width" content="640" />
+    <meta property="og:image:height" content="640" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${safeTitle}" />
+    <meta name="twitter:description" content="${safeDesc}" />
+    <meta name="twitter:image" content="${safeImg}" />`;
+
+  return cleaned.replace('</head>', `${metaBlock}\n  </head>`);
+}
+
+// Serve built React Frontend (SPA) with dynamic Telegram OpenGraph cards
 app.use(express.static(distDir));
+
+app.get('/invite/:code', async (req, res) => {
+  const indexPath = path.join(distDir, 'index.html');
+  try {
+    const html = fs.readFileSync(indexPath, 'utf8');
+    const baseUrl = getBaseUrl(req);
+    let label = 'Exclusive VIP Pass';
+    if (pool) {
+      const { rows } = await pool.query(
+        `select label from public.vip_invite_links where code = $1`,
+        [req.params.code]
+      );
+      if (rows[0]?.label) label = rows[0].label;
+    }
+    const out = injectOpenGraph(html, {
+      title: `🎁 You're Invited to Nexvora VIP — Instant Lifetime Access!`,
+      description: `👑 ${label} • Tap this invite link & Login with Telegram to automatically activate your Nexvora VIP Lifetime Membership!`,
+      url: `${baseUrl}/invite/${encodeURIComponent(req.params.code)}`,
+      imageUrl: `${baseUrl}/nexvora-logo.jpg`,
+    });
+    res.send(out);
+  } catch {
+    res.sendFile(indexPath);
+  }
+});
+
 app.get('/method/:id', async (req, res) => {
   const indexPath = path.join(distDir, 'index.html');
   try {
-    let html = fs.readFileSync(indexPath, 'utf8');
+    const html = fs.readFileSync(indexPath, 'utf8');
+    const baseUrl = getBaseUrl(req);
     if (pool) {
       const { rows } = await pool.query(
-        `select title, summary, coalesce(access_tier, 'vip') as access_tier
+        `select title, summary, coalesce(access_tier, 'vip') as access_tier,
+                (video_url is not null and video_url <> '') as has_video
          from public.methods where id = $1 and is_published = true`,
         [req.params.id]
       );
       if (rows[0]) {
         const m = rows[0];
-        const ogTitle = escapeHtmlAttr(`${m.title} — Nexvora VIP`);
-        const ogDesc = escapeHtmlAttr(
-          m.summary ||
-            (m.access_tier === 'free'
-              ? 'Free Plan Method available now on Nexvora VIP!'
-              : 'Exclusive VIP Method + HD Video Walkthrough on Nexvora VIP — Unlock Lifetime Access for only $20!')
-        );
-        const ogTags = `
-    <meta property="og:title" content="${ogTitle}" />
-    <meta property="og:description" content="${ogDesc}" />
-    <meta property="og:image" content="/nexvora-logo.jpg" />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />`;
-        html = html.replace(
-          /<title>.*?<\/title>/,
-          `<title>${ogTitle}</title>${ogTags}`
-        );
+        const prefix = m.access_tier === 'free' ? '🎁 FREE METHOD:' : '👑 VIP METHOD:';
+        const out = injectOpenGraph(html, {
+          title: `${prefix} ${m.title} — Nexvora VIP`,
+          description:
+            m.summary ||
+            (m.has_video
+              ? '🎬 Includes Exclusive HD Video Walkthrough & Step-by-Step Guide on Nexvora VIP!'
+              : '✅ Tested & Working Step-by-Step Method on Nexvora VIP!'),
+          url: `${baseUrl}/method/${encodeURIComponent(req.params.id)}`,
+          imageUrl: `${baseUrl}/nexvora-logo.jpg`,
+        });
+        return res.send(out);
       }
     }
     res.send(html);
@@ -2154,6 +2215,35 @@ app.get('/method/:id', async (req, res) => {
     res.sendFile(indexPath);
   }
 });
+
+app.get('/pricing', async (req, res) => {
+  const indexPath = path.join(distDir, 'index.html');
+  try {
+    const html = fs.readFileSync(indexPath, 'utf8');
+    const baseUrl = getBaseUrl(req);
+    let title = '👑 Nexvora VIP Lifetime Access — Limited-Time 50% OFF Deal!';
+    let desc =
+      '🔥 Unlock all tested & working paid methods, HD video walkthroughs & private VIP Telegram group with a one-time payment!';
+    if (pool) {
+      const s = await getPaymentSettingsRow();
+      const p = computePricingState(s);
+      if (p.offer_active) {
+        title = `🔥 ${p.offer_title}: Only $${p.offer_price_usd} (Was $${p.original_price_usd}) — Nexvora VIP`;
+        desc = p.offer_reason || desc;
+      }
+    }
+    const out = injectOpenGraph(html, {
+      title,
+      description: desc,
+      url: `${baseUrl}/pricing`,
+      imageUrl: `${baseUrl}/nexvora-logo.jpg`,
+    });
+    res.send(out);
+  } catch {
+    res.sendFile(indexPath);
+  }
+});
+
 app.get('*', (_req, res) => {
   res.sendFile(path.join(distDir, 'index.html'));
 });

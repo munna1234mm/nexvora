@@ -1005,6 +1005,28 @@ async function getPaymentSettingsRow() {
   return inserted.rows[0] || { vip_price_usd: 20, bep20_address: '', erc20_address: '', trc20_address: '', binance_api_key: '', binance_api_secret: '' };
 }
 
+function computePricingState(s) {
+  const originalPrice = Number(s.original_price_usd || 40);
+  const offerPrice = Number(s.vip_price_usd || 20);
+  const offerEnabled = s.offer_enabled !== false;
+  const endsAt = s.offer_ends_at ? new Date(s.offer_ends_at) : null;
+  const timerValid = !endsAt || endsAt.getTime() > Date.now();
+  const offerActive = offerEnabled && timerValid && offerPrice < originalPrice;
+
+  return {
+    offer_enabled: offerEnabled,
+    offer_active: offerActive,
+    offer_title: s.offer_title || 'CRAZY LIMITED-TIME DEAL',
+    offer_reason:
+      s.offer_reason ||
+      'Strictly limited-time entry price! The price will go back up very soon.',
+    original_price_usd: originalPrice,
+    offer_price_usd: offerPrice,
+    vip_price_usd: offerActive ? offerPrice : originalPrice,
+    offer_ends_at: endsAt ? endsAt.toISOString() : null,
+  };
+}
+
 // ============================================================
 // Public & Member Crypto Payment Endpoints
 // ============================================================
@@ -1012,8 +1034,9 @@ app.get('/api/payments/config', async (_req, res) => {
   if (!pool) return res.status(500).json({ error: 'Database not configured' });
   try {
     const s = await getPaymentSettingsRow();
+    const pricing = computePricingState(s);
     res.json({
-      vip_price_usd: Number(s.vip_price_usd || 20),
+      ...pricing,
       addresses: {
         BEP20: s.bep20_address || '',
         TRC20: s.trc20_address || '',
@@ -1045,7 +1068,8 @@ app.post('/api/payments/verify', optionalAuth, async (req, res) => {
 
   try {
     const settings = await getPaymentSettingsRow();
-    const requiredAmount = Number(settings.vip_price_usd || 20);
+    const pricing = computePricingState(settings);
+    const requiredAmount = Number(pricing.vip_price_usd || 20);
 
     // Prevent double-spending / TxID reuse
     const existingRes = await pool.query(
@@ -1193,6 +1217,13 @@ app.get('/api/admin/payment-settings', optionalAuth, requireAdmin, async (_req, 
     res.json({
       settings: {
         vip_price_usd: Number(s.vip_price_usd || 20),
+        original_price_usd: Number(s.original_price_usd || 40),
+        offer_enabled: s.offer_enabled !== false,
+        offer_title: s.offer_title || 'CRAZY LIMITED-TIME DEAL',
+        offer_reason:
+          s.offer_reason ||
+          'Strictly limited-time entry price! The price will go back up very soon.',
+        offer_ends_at: s.offer_ends_at ? new Date(s.offer_ends_at).toISOString() : null,
         bep20_address: s.bep20_address || '',
         erc20_address: s.erc20_address || '',
         trc20_address: s.trc20_address || '',
@@ -1211,7 +1242,39 @@ app.put('/api/admin/payment-settings', optionalAuth, requireAdmin, async (req, r
   if (!pool) return res.status(500).json({ error: 'Database not configured' });
   try {
     const current = await getPaymentSettingsRow();
-    const vipPrice = Number(req.body?.vip_price_usd) || 20;
+    const vipPrice =
+      req.body?.vip_price_usd !== undefined
+        ? Number(req.body.vip_price_usd) || 20
+        : Number(current.vip_price_usd || 20);
+    const originalPrice =
+      req.body?.original_price_usd !== undefined
+        ? Number(req.body.original_price_usd) || 40
+        : Number(current.original_price_usd || 40);
+    const offerEnabled =
+      req.body?.offer_enabled !== undefined
+        ? Boolean(req.body.offer_enabled)
+        : current.offer_enabled !== false;
+    const offerTitle =
+      req.body?.offer_title !== undefined
+        ? String(req.body.offer_title).trim() || 'SPECIAL LIMITED-TIME OFFER'
+        : current.offer_title || 'CRAZY LIMITED-TIME DEAL';
+    const offerReason =
+      req.body?.offer_reason !== undefined
+        ? String(req.body.offer_reason).trim()
+        : current.offer_reason || '';
+
+    let offerEndsAt = current.offer_ends_at || null;
+    if (req.body?.clear_timer === true) {
+      offerEndsAt = null;
+    } else if (
+      req.body?.offer_duration_hours !== undefined &&
+      req.body?.offer_duration_hours !== '' &&
+      Number(req.body.offer_duration_hours) > 0
+    ) {
+      const hours = Number(req.body.offer_duration_hours);
+      offerEndsAt = new Date(Date.now() + hours * 3600 * 1000).toISOString();
+    }
+
     const bep20 = String(req.body?.bep20_address ?? current.bep20_address ?? '').trim();
     const erc20 = String(req.body?.erc20_address ?? current.erc20_address ?? '').trim();
     const trc20 = String(req.body?.trc20_address ?? current.trc20_address ?? '').trim();
@@ -1226,13 +1289,35 @@ app.put('/api/admin/payment-settings', optionalAuth, requireAdmin, async (req, r
 
     await pool.query(
       `update public.payment_settings
-       set vip_price_usd = $1, bep20_address = $2, erc20_address = $3, trc20_address = $4,
-           binance_api_key = $5, binance_api_secret = $6, updated_at = now()
+       set vip_price_usd = $1,
+           original_price_usd = $2,
+           offer_enabled = $3,
+           offer_title = $4,
+           offer_reason = $5,
+           offer_ends_at = $6,
+           bep20_address = $7,
+           erc20_address = $8,
+           trc20_address = $9,
+           binance_api_key = $10,
+           binance_api_secret = $11,
+           updated_at = now()
        where id = 1`,
-      [vipPrice, bep20, erc20, trc20, apiKey, apiSecret]
+      [
+        vipPrice,
+        originalPrice,
+        offerEnabled,
+        offerTitle,
+        offerReason,
+        offerEndsAt,
+        bep20,
+        erc20,
+        trc20,
+        apiKey,
+        apiSecret,
+      ]
     );
 
-    res.json({ ok: true });
+    res.json({ ok: true, offer_ends_at: offerEndsAt });
   } catch (err) {
     console.error('PUT /api/admin/payment-settings error:', err);
     res.status(500).json({ error: 'Failed to save payment settings.' });

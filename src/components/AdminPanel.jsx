@@ -30,6 +30,8 @@ import {
   Wifi,
   WifiOff,
   ArrowRight,
+  Clock,
+  Flame,
 } from 'lucide-react';
 import MethodPromoPreviewModal from './MethodPromoPreviewModal';
 import { BnbLogo, TronLogo, EthLogo, UsdtLogo } from './CryptoIcons';
@@ -80,6 +82,7 @@ const VALID_TABS = [
   'methods',
   'members',
   'invites',
+  'offer',
   'transactions',
   'payments',
 ];
@@ -182,9 +185,16 @@ export default function AdminPanel({
   const [creatingInvite, setCreatingInvite] = useState(false);
   const [copiedInviteCode, setCopiedInviteCode] = useState('');
 
-  // Payment Settings
+  // Payment & Special Offer Settings
   const [payForm, setPayForm] = useState({
     vip_price_usd: 20,
+    original_price_usd: 40,
+    offer_enabled: true,
+    offer_title: 'CRAZY LIMITED-TIME DEAL',
+    offer_reason:
+      'Strictly limited-time entry price! The price will go back up very soon.',
+    offer_duration_hours: '',
+    offer_ends_at: null,
     bep20_address: '',
     trc20_address: '',
     erc20_address: '',
@@ -207,9 +217,9 @@ export default function AdminPanel({
   useEffect(() => {
     if (activeTab === 'members') loadProfiles();
     if (activeTab === 'transactions') loadTransactions();
-    if (activeTab === 'payments') {
+    if (activeTab === 'payments' || activeTab === 'offer') {
       loadPaymentSettings();
-      loadBinanceStatus();
+      if (activeTab === 'payments') loadBinanceStatus();
     }
     if (activeTab === 'invites') loadInvites();
   }, [activeTab]);
@@ -294,6 +304,12 @@ export default function AdminPanel({
       setPayForm((prev) => ({
         ...prev,
         vip_price_usd: s.vip_price_usd ?? 20,
+        original_price_usd: s.original_price_usd ?? 40,
+        offer_enabled: s.offer_enabled !== false,
+        offer_title: s.offer_title || 'CRAZY LIMITED-TIME DEAL',
+        offer_reason: s.offer_reason || '',
+        offer_duration_hours: '',
+        offer_ends_at: s.offer_ends_at || null,
         bep20_address: s.bep20_address || '',
         trc20_address: s.trc20_address || '',
         erc20_address: s.erc20_address || '',
@@ -521,6 +537,36 @@ export default function AdminPanel({
     }
   }
 
+  async function handleSaveOfferSettings(e, clearTimer = false) {
+    e?.preventDefault?.();
+    setSavingPaySettings(true);
+    setMessage({ type: '', text: '' });
+    try {
+      if (!isDemoMode) {
+        await saveAdminPaymentSettings({
+          offer_enabled: payForm.offer_enabled,
+          offer_title: payForm.offer_title,
+          offer_reason: payForm.offer_reason,
+          original_price_usd: Number(payForm.original_price_usd) || 40,
+          vip_price_usd: Number(payForm.vip_price_usd) || 20,
+          offer_duration_hours: clearTimer ? '' : payForm.offer_duration_hours,
+          clear_timer: clearTimer,
+        });
+        await loadPaymentSettings();
+      }
+      setMessage({
+        type: 'success',
+        text: clearTimer
+          ? 'Countdown timer cleared!'
+          : 'Special Offer & Countdown Timer updated live on Pricing Page!',
+      });
+    } catch (err) {
+      setMessage({ type: 'error', text: 'Failed to save offer: ' + err.message });
+    } finally {
+      setSavingPaySettings(false);
+    }
+  }
+
   async function handleSavePaymentSettings(e) {
     e.preventDefault();
     setSavingPaySettings(true);
@@ -722,6 +768,7 @@ export default function AdminPanel({
     {
       group: 'Finance & Binance',
       items: [
+        { id: 'offer', label: 'Special Offer & Timer', icon: Flame },
         {
           id: 'transactions',
           label: `Transactions (${transactions.length})`,
@@ -1771,6 +1818,191 @@ export default function AdminPanel({
                   </div>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* ============================================================
+              SECTION 4.5: SPECIAL OFFER & LIVE COUNTDOWN TIMER
+             ============================================================ */}
+          {activeTab === 'offer' && (
+            <div className="glass-panel rounded-2xl p-5 shadow-card sm:p-7">
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="flex items-center gap-2 text-lg font-extrabold text-white">
+                    <Flame className="h-5 w-5 text-gold-400" />
+                    <span>Pricing Page Special Offer & Countdown Timer</span>
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Set a custom Offer Name, Reason, Previous Price, Offer Price, and Duration (in hours) to display a live HH:MM:SS clock on the Pricing Page.
+                  </p>
+                </div>
+
+                {payForm.offer_ends_at && (
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-200">
+                    <Clock className="h-3.5 w-3.5" />
+                    <span>
+                      Ends: {new Date(payForm.offer_ends_at).toLocaleString()}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {loadingPaySettings ? (
+                <div className="flex items-center justify-center py-12">
+                  <Loader2 className="h-6 w-6 animate-spin text-gold-400" />
+                </div>
+              ) : (
+                <form onSubmit={handleSaveOfferSettings} className="space-y-5">
+                  <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-obsidian-900/80 px-4 py-3 text-sm font-bold text-white">
+                    <input
+                      type="checkbox"
+                      checked={payForm.offer_enabled}
+                      onChange={(e) =>
+                        setPayForm((p) => ({
+                          ...p,
+                          offer_enabled: e.target.checked,
+                        }))
+                      }
+                      className="h-4 w-4 rounded accent-gold-400"
+                    />
+                    <span>Enable Special Discount Offer on Pricing Page</span>
+                  </label>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                        Offer Name (Badge Title) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={payForm.offer_title}
+                        onChange={(e) =>
+                          setPayForm((p) => ({ ...p, offer_title: e.target.value }))
+                        }
+                        placeholder="e.g. EID SPECIAL OFFER / FLASH SALE"
+                        className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                        Offer Duration in Hours (Live Clock)
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          value={payForm.offer_duration_hours}
+                          onChange={(e) =>
+                            setPayForm((p) => ({
+                              ...p,
+                              offer_duration_hours: e.target.value,
+                            }))
+                          }
+                          placeholder="e.g. 24 (starts fresh countdown)"
+                          className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
+                        />
+                        {payForm.offer_ends_at && (
+                          <button
+                            type="button"
+                            onClick={() => handleSaveOfferSettings(null, true)}
+                            className="shrink-0 rounded-xl border border-red-500/35 bg-red-500/10 px-3 text-xs font-bold text-red-300 hover:bg-red-500/20"
+                          >
+                            Clear Timer
+                          </button>
+                        )}
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {[6, 12, 24, 48, 72].map((h) => (
+                          <button
+                            key={h}
+                            type="button"
+                            onClick={() =>
+                              setPayForm((p) => ({
+                                ...p,
+                                offer_duration_hours: String(h),
+                              }))
+                            }
+                            className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-300 hover:border-gold-400/50 hover:text-gold-300"
+                          >
+                            {h} Hours
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                      Offer Reason / Description (Why this special offer is running)
+                    </label>
+                    <input
+                      type="text"
+                      value={payForm.offer_reason}
+                      onChange={(e) =>
+                        setPayForm((p) => ({ ...p, offer_reason: e.target.value }))
+                      }
+                      placeholder="e.g. Celebrating 1,000+ VIP members! Grab Lifetime Access before price returns to $40."
+                      className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
+                    />
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                        Original Price (Strikethrough $) *
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="1"
+                        required
+                        value={payForm.original_price_usd}
+                        onChange={(e) =>
+                          setPayForm((p) => ({
+                            ...p,
+                            original_price_usd: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white outline-none focus:border-gold-400/60"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                        Current Offer Price ($) *
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="1"
+                        required
+                        value={payForm.vip_price_usd}
+                        onChange={(e) =>
+                          setPayForm((p) => ({
+                            ...p,
+                            vip_price_usd: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-gold-400/40 bg-obsidian-900 px-4 py-2.5 text-sm font-bold text-gold-300 outline-none focus:border-gold-400"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={savingPaySettings}
+                    className="gold-btn flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm shadow-gold disabled:opacity-60"
+                  >
+                    {savingPaySettings && (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    )}
+                    <span>Save Special Offer & Start Live Countdown</span>
+                  </button>
+                </form>
+              )}
             </div>
           )}
 

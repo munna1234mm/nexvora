@@ -7,6 +7,7 @@ export default function PremiumGateModal({
   onClose,
   onOpenAuth,
   onOpenPricing,
+  t,
 }) {
   if (!method) return null;
 
@@ -24,7 +25,7 @@ export default function PremiumGateModal({
 
         <div className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-gold-400/30 bg-gold-400/10 px-3 py-1 text-xs font-semibold text-gold-300">
           <Lock className="h-3.5 w-3.5" />
-          <span>শুধুমাত্র VIP প্রিমিয়াম সদস্যদের জন্য</span>
+          <span>{t.gateBadge}</span>
         </div>
 
         <h3 className="text-xl font-bold leading-snug text-white">
@@ -32,24 +33,21 @@ export default function PremiumGateModal({
         </h3>
 
         <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
-          এই মেথডের সম্পূর্ণ ধাপে ধাপে বিস্তারিত গাইড এবং এক্সক্লুসিভ ভিডিও
-          টিউটোরিয়াল দেখতে আপনার{' '}
-          <span className="font-semibold text-gold-300">Nexvora VIP</span>{' '}
-          মেম্বারশিপ সক্রিয় থাকতে হবে।
+          {t.gateDesc}
         </p>
 
         <div className="my-5 space-y-2.5 rounded-xl border border-white/10 bg-obsidian-900/80 p-4 text-sm text-slate-300">
           <div className="flex items-center gap-2.5">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-gold-400" />
-            <span>সব প্রিমিয়াম মেথডের সম্পূর্ণ বিস্তারিত অ্যাক্সেস</span>
+            <span>{t.gatePerk1}</span>
           </div>
           <div className="flex items-center gap-2.5">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-gold-400" />
-            <span>এক্সক্লুসিভ HD ভিডিও গাইড ও প্র্যাকটিক্যাল ডেমো</span>
+            <span>{t.gatePerk2}</span>
           </div>
           <div className="flex items-center gap-2.5">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-gold-400" />
-            <span>নতুন মেথড আপলোড হলেই সাথে সাথে আনলিমিটেড অ্যাক্সেস</span>
+            <span>{t.gatePerk3}</span>
           </div>
         </div>
 
@@ -63,23 +61,20 @@ export default function PremiumGateModal({
               className="gold-btn flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm"
             >
               <Send className="h-4 w-4" />
-              <span>Login with Telegram</span>
+              <span>{t.loginTelegram}</span>
             </button>
             <button
               onClick={onClose}
               className="rounded-xl border border-white/10 px-5 py-3 text-sm font-medium text-slate-300 transition hover:bg-white/5"
             >
-              বন্ধ করুন
+              {t.close}
             </button>
           </div>
         ) : (
           <div className="space-y-3">
             <div className="flex items-center gap-2 rounded-xl border border-gold-400/25 bg-gold-400/10 px-4 py-3 text-xs text-gold-200">
               <Sparkles className="h-4 w-4 shrink-0 text-gold-400" />
-              <span>
-                সীমিত সময়ের অফার! $40-এর পরিবর্তে মাত্র $20 একবার পেমেন্টেই আজীবন
-                VIP অ্যাক্সেস + প্রাইভেট টেলিগ্রাম গ্রুপ!
-              </span>
+              <span>{t.gateDealNote}</span>
             </div>
             <div className="flex flex-col gap-2.5 sm:flex-row">
               <button
@@ -90,13 +85,13 @@ export default function PremiumGateModal({
                 className="gold-btn flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm shadow-gold"
               >
                 <Crown className="h-4 w-4" />
-                <span>মাত্র $20 দিয়ে VIP লাইফটাইম নিন</span>
+                <span>{t.gateUpgradeBtn}</span>
               </button>
               <button
                 onClick={onClose}
                 className="rounded-xl border border-white/10 px-5 py-3 text-sm font-medium text-slate-300 transition hover:bg-white/5"
               >
-                বন্ধ করুন
+                {t.close}
               </button>
             </div>
           </div>

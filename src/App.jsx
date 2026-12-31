@@ -11,6 +11,7 @@ import {
   saveDemoMethods,
   DEFAULT_DEMO_PROFILES,
 } from './lib/demoStore';
+import { TRANSLATIONS, getSavedLang, saveLang } from './lib/i18n';
 import Navbar from './components/Navbar';
 import MethodList from './components/MethodList';
 import MethodDetail from './components/MethodDetail';
@@ -20,24 +21,34 @@ import AuthModal from './components/AuthModal';
 import PremiumGateModal from './components/PremiumGateModal';
 
 export default function App() {
+  const [lang, setLang] = useState(() => getSavedLang());
+  const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
+
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [supportTelegram, setSupportTelegram] = useState(null);
 
-  // Auth state (Telegram VIP User)
   const [user, setUser] = useState(null);
   const [demoRole, setDemoRole] = useState('admin');
   const [demoProfiles, setDemoProfiles] = useState(DEFAULT_DEMO_PROFILES);
 
-  // Navigation & Modals
-  const [activeView, setActiveView] = useState('vault'); // 'vault' | 'detail' | 'pricing' | 'admin'
+  const [activeView, setActiveView] = useState('vault');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [lockedMethod, setLockedMethod] = useState(null);
 
-  // Methods state
   const [methods, setMethods] = useState([]);
   const [loadingMethods, setLoadingMethods] = useState(true);
   const [selectedMethod, setSelectedMethod] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  }, [lang]);
+
+  function handleChangeLang(nextLang) {
+    setLang(nextLang);
+    saveLang(nextLang);
+  }
 
   const loadMethods = useCallback(
     async (demoOverride) => {
@@ -59,7 +70,6 @@ export default function App() {
     [isDemoMode]
   );
 
-  // Bootstrap: check if Express backend is reachable
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -89,7 +99,6 @@ export default function App() {
     };
   }, []);
 
-  // Sync Demo Role to active user
   useEffect(() => {
     if (!isDemoMode) return;
     if (demoRole === 'guest') {
@@ -181,6 +190,9 @@ export default function App() {
         isDemoMode={isDemoMode}
         demoRole={demoRole}
         onSwitchDemoRole={setDemoRole}
+        lang={lang}
+        onChangeLang={handleChangeLang}
+        t={t}
       />
 
       <main className="flex-1">
@@ -202,12 +214,14 @@ export default function App() {
             supportTelegram={supportTelegram}
             onOpenAuth={() => setAuthModalOpen(true)}
             onGoToVault={() => setActiveView('vault')}
+            t={t}
           />
         ) : canViewSelectedDetail ? (
           <MethodDetail
             method={selectedMethod}
             loading={loadingDetail}
             onBack={() => setActiveView('vault')}
+            t={t}
           />
         ) : (
           <MethodList
@@ -222,6 +236,7 @@ export default function App() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             user={user}
+            t={t}
           />
         )}
       </main>
@@ -237,9 +252,11 @@ export default function App() {
             <span className="gold-gradient-text font-display font-bold">
               Nexvora VIP
             </span>
-            <span>— অফিশিয়াল প্রিমিয়াম মেথড শেয়ারিং প্ল্যাটফর্ম</span>
+            <span>— {t.footerTagline}</span>
           </div>
-          <p>© {new Date().getFullYear()} Nexvora VIP. সর্বস্বত্ব সংরক্ষিত।</p>
+          <p>
+            © {new Date().getFullYear()} Nexvora VIP. {t.footerRights}
+          </p>
         </div>
       </footer>
 
@@ -250,6 +267,7 @@ export default function App() {
           setUser(loggedInUser);
           loadMethods(false);
         }}
+        t={t}
       />
 
       <PremiumGateModal
@@ -261,6 +279,7 @@ export default function App() {
           setActiveView('pricing');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        t={t}
       />
     </div>
   );

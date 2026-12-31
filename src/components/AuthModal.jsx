@@ -1,13 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Send, Loader2, ExternalLink, CheckCircle2, ShieldCheck } from 'lucide-react';
+import {
+  X,
+  Send,
+  Loader2,
+  ExternalLink,
+  CheckCircle2,
+  ShieldCheck,
+} from 'lucide-react';
 import {
   startTelegramLogin,
   checkTelegramLoginStatus,
   setAuthToken,
 } from '../lib/api';
 
-export default function AuthModal({ isOpen, onClose, onSuccess }) {
-  const [step, setStep] = useState('idle'); // 'idle' | 'starting' | 'waiting' | 'success'
+export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
+  const [step, setStep] = useState('idle');
   const [telegramUrl, setTelegramUrl] = useState('');
   const [error, setError] = useState('');
   const pollRef = useRef(null);
@@ -41,10 +48,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
       setTelegramUrl(url);
       setStep('waiting');
 
-      // Automatically open Telegram app / web
       window.open(url, '_blank', 'noopener,noreferrer');
 
-      // Poll every 2 seconds until user taps Start in Telegram
       pollRef.current = setInterval(async () => {
         try {
           const statusRes = await checkTelegramLoginStatus(code);
@@ -59,15 +64,15 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           } else if (statusRes.status === 'expired') {
             stopPolling();
             setStep('idle');
-            setError('সেশনের মেয়াদ শেষ হয়ে গেছে। আবার Login with Telegram বাটনে ক্লিক করুন।');
+            setError('Login session expired. Please try again.');
           }
         } catch {
-          // keep polling briefly on transient network hiccup
+          // retry silently
         }
       }, 2000);
     } catch (err) {
       setStep('idle');
-      setError(err.message || 'টেলিগ্রাম লগইন শুরু করতে সমস্যা হয়েছে।');
+      setError(err.message || 'Failed to start Telegram login.');
     }
   }
 
@@ -89,12 +94,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
               className="h-full w-full object-cover"
             />
           </div>
-          <h2 className="text-xl font-bold text-white">
-            Nexvora VIP — টেলিগ্রাম লগইন
-          </h2>
-          <p className="mt-1.5 text-sm text-slate-400">
-            কোনো পাসওয়ার্ড লাগবে না — এক ক্লিকে আপনার টেলিগ্রাম অ্যাকাউন্ট দিয়ে নিরাপদে লগইন করুন।
-          </p>
+          <h2 className="text-xl font-bold text-white">{t.authTitle}</h2>
+          <p className="mt-1.5 text-sm text-slate-400">{t.authSubtitle}</p>
         </div>
 
         {error && (
@@ -107,21 +108,19 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-6 text-center">
             <CheckCircle2 className="mx-auto mb-2 h-10 w-10 text-emerald-400" />
             <p className="text-base font-bold text-emerald-300">
-              টেলিগ্রাম লগইন সফল হয়েছে!
+              {t.authSuccessTitle}
             </p>
-            <p className="mt-1 text-xs text-slate-300">
-              আপনার Nexvora VIP অ্যাকাউন্টে প্রবেশ করা হচ্ছে...
-            </p>
+            <p className="mt-1 text-xs text-slate-300">{t.authSuccessDesc}</p>
           </div>
         ) : step === 'waiting' ? (
           <div className="space-y-4">
             <div className="rounded-2xl border border-gold-400/30 bg-obsidian-900/90 p-5 text-center">
               <Loader2 className="mx-auto mb-3 h-8 w-8 animate-spin text-gold-400" />
               <p className="text-sm font-bold text-white">
-                টেলিগ্রামে কনফার্মেশনের অপেক্ষায়...
+                {t.authWaitingTitle}
               </p>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                টেলিগ্রাম অ্যাপ ওপেন হলে নিচের <span className="font-bold text-gold-300">START</span> বাটনে ট্যাপ করুন। সাথে সাথেই ওয়েবসাইটে অটোমেটিক লগইন হয়ে যাবে!
+                {t.authWaitingDesc}
               </p>
             </div>
 
@@ -132,7 +131,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
               className="gold-btn flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm"
             >
               <ExternalLink className="h-4 w-4" />
-              <span>টেলিগ্রাম ওপেন না হলে এখানে ক্লিক করুন</span>
+              <span>{t.authFallbackBtn}</span>
             </a>
 
             <button
@@ -143,7 +142,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
               }}
               className="w-full rounded-xl border border-white/10 py-2.5 text-xs font-medium text-slate-400 transition hover:bg-white/5 hover:text-white"
             >
-              বাতিল করুন
+              {t.cancel}
             </button>
           </div>
         ) : (
@@ -159,12 +158,12 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
               ) : (
                 <Send className="h-4 w-4" />
               )}
-              <span>Login with Telegram</span>
+              <span>{t.loginTelegram}</span>
             </button>
 
             <div className="flex items-center justify-center gap-2 text-xs text-slate-400">
               <ShieldCheck className="h-4 w-4 text-gold-400" />
-              <span>বাটনে ক্লিক করলে অটো টেলিগ্রাম ওপেন হবে</span>
+              <span>{t.authAutoHint}</span>
             </div>
           </div>
         )}

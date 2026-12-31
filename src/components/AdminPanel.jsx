@@ -25,17 +25,17 @@ import {
 } from '../lib/api';
 
 const CATEGORIES = [
-  'মার্কেটিং',
-  'অটোমেশন',
-  'বিজনেস',
-  'টেক ও AI',
-  'সিক্রেট টিপস',
-  'সাধারণ',
+  'Marketing',
+  'Automation',
+  'Business',
+  'Tech & AI',
+  'Secret Tips',
+  'General',
 ];
 
 const EMPTY_FORM = {
   title: '',
-  category: 'মার্কেটিং',
+  category: 'Marketing',
   access_tier: 'vip',
   summary: '',
   content: '',
@@ -43,6 +43,26 @@ const EMPTY_FORM = {
   video_path: null,
   is_published: true,
 };
+
+function MemberAvatar({ member }) {
+  const [err, setErr] = useState(false);
+  const initials = (member.full_name || 'U').slice(0, 2).toUpperCase();
+  if (member.avatar_url && !err) {
+    return (
+      <img
+        src={member.avatar_url}
+        alt={member.full_name}
+        onError={() => setErr(true)}
+        className="h-9 w-9 rounded-full border border-gold-400/40 object-cover"
+      />
+    );
+  }
+  return (
+    <div className="flex h-9 w-9 items-center justify-center rounded-full border border-gold-400/40 bg-obsidian-800 text-xs font-bold text-gold-300">
+      {initials}
+    </div>
+  );
+}
 
 export default function AdminPanel({
   methods,
@@ -52,7 +72,7 @@ export default function AdminPanel({
   demoProfiles,
   onUpdateDemoProfiles,
 }) {
-  const [activeTab, setActiveTab] = useState('methods'); // 'methods' | 'members'
+  const [activeTab, setActiveTab] = useState('methods');
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
   const [videoFile, setVideoFile] = useState(null);
@@ -82,7 +102,7 @@ export default function AdminPanel({
     } catch (err) {
       setMessage({
         type: 'error',
-        text: 'সদস্যদের তালিকা লোড করতে সমস্যা হয়েছে: ' + err.message,
+        text: 'Failed to load members: ' + err.message,
       });
     } finally {
       setLoadingProfiles(false);
@@ -93,8 +113,7 @@ export default function AdminPanel({
     const file = e.target.files?.[0];
     if (!file) return;
     setVideoFile(file);
-    const objUrl = URL.createObjectURL(file);
-    setVideoPreviewUrl(objUrl);
+    setVideoPreviewUrl(URL.createObjectURL(file));
   }
 
   function clearVideoSelection() {
@@ -111,7 +130,7 @@ export default function AdminPanel({
     if (isDemoMode) {
       setForm({
         title: methodItem.title || '',
-        category: methodItem.category || 'সাধারণ',
+        category: methodItem.category || 'General',
         access_tier: methodItem.access_tier || 'vip',
         summary: methodItem.summary || '',
         content: methodItem.content || '',
@@ -128,7 +147,7 @@ export default function AdminPanel({
       const full = await fetchMethodById(methodItem.id);
       setForm({
         title: full.title || '',
-        category: full.category || 'সাধারণ',
+        category: full.category || 'General',
         access_tier: full.access_tier || 'vip',
         summary: full.summary || '',
         content: full.content || '',
@@ -139,7 +158,7 @@ export default function AdminPanel({
       setVideoPreviewUrl(full.video_url || '');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      setMessage({ type: 'error', text: 'মেথড লোড করা যায়নি: ' + err.message });
+      setMessage({ type: 'error', text: 'Failed to load method: ' + err.message });
     }
   }
 
@@ -156,7 +175,7 @@ export default function AdminPanel({
     if (!form.title.trim() || !form.content.trim()) {
       setMessage({
         type: 'error',
-        text: 'অনুগ্রহ করে মেথডের টাইটেল এবং বিস্তারিত লিখুন।',
+        text: 'Please enter both the Method Title and Detailed Content.',
       });
       return;
     }
@@ -172,7 +191,7 @@ export default function AdminPanel({
         if (isDemoMode) {
           finalVideoUrl = URL.createObjectURL(videoFile);
         } else {
-          setUploadStatus('Supabase Storage-এ ভিডিও আপলোড হচ্ছে...');
+          setUploadStatus('Uploading video to Supabase Storage...');
           const uploaded = await uploadVideoFile(videoFile);
           finalVideoUrl = uploaded.video_url;
           finalVideoPath = uploaded.video_path;
@@ -182,7 +201,7 @@ export default function AdminPanel({
 
       const payload = {
         title: form.title.trim(),
-        category: form.category.trim() || 'সাধারণ',
+        category: form.category.trim() || 'General',
         access_tier: form.access_tier === 'free' ? 'free' : 'vip',
         summary: form.summary.trim() || null,
         content: form.content.trim(),
@@ -220,14 +239,14 @@ export default function AdminPanel({
       setMessage({
         type: 'success',
         text: editingId
-          ? 'মেথডটি সফলভাবে আপডেট করা হয়েছে!'
-          : 'নতুন VIP মেথডটি সফলভাবে সেভ ও প্রকাশিত হয়েছে!',
+          ? 'Method updated successfully!'
+          : 'New method published successfully!',
       });
       resetForm();
     } catch (err) {
       setMessage({
         type: 'error',
-        text: 'সেভ করতে সমস্যা হয়েছে: ' + (err.message || 'অজানা ত্রুটি'),
+        text: 'Failed to save: ' + (err.message || 'Unknown error'),
       });
     } finally {
       setSaving(false);
@@ -237,7 +256,7 @@ export default function AdminPanel({
 
   async function handleDelete(methodItem) {
     const ok = window.confirm(
-      `"${methodItem.title}" মেথডটি কি স্থায়ীভাবে ডিলিট করতে চান?`
+      `Permanently delete "${methodItem.title}"?`
     );
     if (!ok) return;
 
@@ -249,9 +268,9 @@ export default function AdminPanel({
         await onMethodsChanged();
       }
       if (editingId === methodItem.id) resetForm();
-      setMessage({ type: 'success', text: 'মেথডটি ডিলিট করা হয়েছে।' });
+      setMessage({ type: 'success', text: 'Method deleted.' });
     } catch (err) {
-      setMessage({ type: 'error', text: 'ডিলিট করা যায়নি: ' + err.message });
+      setMessage({ type: 'error', text: 'Delete failed: ' + err.message });
     }
   }
 
@@ -275,7 +294,7 @@ export default function AdminPanel({
     } catch (err) {
       setMessage({
         type: 'error',
-        text: 'সদস্যের স্ট্যাটাস পরিবর্তন করা যায়নি: ' + err.message,
+        text: 'Failed to update VIP status: ' + err.message,
       });
     }
   }
@@ -285,10 +304,10 @@ export default function AdminPanel({
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
-            অ্যাডমিন কন্ট্রোল প্যানেল
+            Admin Control Panel
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            নতুন মেথড ও ভিডিও আপলোড করুন এবং টেলিগ্রাম VIP সদস্যদের অ্যাক্সেস ম্যানেজ করুন।
+            Publish Free or VIP methods with video tutorials and manage Telegram VIP members.
           </p>
         </div>
 
@@ -302,7 +321,7 @@ export default function AdminPanel({
             }`}
           >
             <FileText className="h-4 w-4" />
-            <span>মেথড ও ভিডিও ({methods.length})</span>
+            <span>Methods & Videos ({methods.length})</span>
           </button>
           <button
             onClick={() => setActiveTab('members')}
@@ -313,7 +332,7 @@ export default function AdminPanel({
             }`}
           >
             <Users className="h-4 w-4" />
-            <span>টেলিগ্রাম VIP সদস্য</span>
+            <span>Telegram VIP Members</span>
           </button>
         </div>
       </div>
@@ -346,9 +365,7 @@ export default function AdminPanel({
               <div className="mb-5 flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-lg font-bold text-white">
                   <PlusCircle className="h-5 w-5 text-gold-400" />
-                  <span>
-                    {editingId ? 'মেথড এডিট করুন' : 'নতুন VIP মেথড যোগ করুন'}
-                  </span>
+                  <span>{editingId ? 'Edit Method' : 'Add New Method'}</span>
                 </h2>
                 {editingId && (
                   <button
@@ -356,7 +373,7 @@ export default function AdminPanel({
                     onClick={resetForm}
                     className="text-xs font-medium text-slate-400 hover:text-white"
                   >
-                    বাতিল করুন
+                    Cancel Edit
                   </button>
                 )}
               </div>
@@ -364,7 +381,7 @@ export default function AdminPanel({
               <div className="space-y-4">
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                    মেথডের টাইটেল *
+                    Method Title *
                   </label>
                   <input
                     type="text"
@@ -373,15 +390,14 @@ export default function AdminPanel({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, title: e.target.value }))
                     }
-                    placeholder="যেমন: হাই-কনভার্টিং ডিজিটাল মার্কেটিং মেথড"
+                    placeholder="e.g. High-Converting Organic Traffic Blueprint"
                     className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
                   />
                 </div>
 
-                {/* Access Tier: Free Plan vs VIP Paid Plan */}
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                    কোন প্ল্যানের জন্য এই মেথড? *
+                    Access Plan Tier *
                   </label>
                   <div className="grid grid-cols-2 gap-3">
                     <button
@@ -395,9 +411,9 @@ export default function AdminPanel({
                           : 'border-white/10 bg-obsidian-900 text-slate-400 hover:border-white/20'
                       }`}
                     >
-                      <p className="text-sm font-bold">Free Plan (ফ্রি)</p>
+                      <p className="text-sm font-bold">Free Plan ($0)</p>
                       <p className="mt-0.5 text-[11px] opacity-80">
-                        সব ইউজার বিনামূল্যে দেখতে পারবে
+                        Open to all users for free
                       </p>
                     </button>
                     <button
@@ -413,7 +429,7 @@ export default function AdminPanel({
                     >
                       <p className="text-sm font-bold">VIP Paid Plan ($20)</p>
                       <p className="mt-0.5 text-[11px] opacity-80">
-                        শুধুমাত্র VIP পেইড সদস্যদের জন্য
+                        Exclusive for VIP Lifetime members
                       </p>
                     </button>
                   </div>
@@ -422,7 +438,7 @@ export default function AdminPanel({
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                      ক্যাটাগরি
+                      Category
                     </label>
                     <select
                       value={form.category}
@@ -441,7 +457,7 @@ export default function AdminPanel({
 
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                      সংক্ষিপ্ত পরিচিতি (ঐচ্ছিক)
+                      Short Summary (Optional)
                     </label>
                     <input
                       type="text"
@@ -449,7 +465,7 @@ export default function AdminPanel({
                       onChange={(e) =>
                         setForm((prev) => ({ ...prev, summary: e.target.value }))
                       }
-                      placeholder="১ লাইনে মেথডের মূল বিষয়"
+                      placeholder="1-line teaser of this method"
                       className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
                     />
                   </div>
@@ -457,7 +473,7 @@ export default function AdminPanel({
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                    পদ্ধতির বিস্তারিত বিবরণ *
+                    Detailed Method Instructions *
                   </label>
                   <textarea
                     required
@@ -466,7 +482,7 @@ export default function AdminPanel({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, content: e.target.value }))
                     }
-                    placeholder="ধাপে ধাপে সম্পূর্ণ পদ্ধতি এখানে লিখুন..."
+                    placeholder="Write the complete step-by-step method here..."
                     className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-3 text-sm leading-relaxed text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
                   />
                 </div>
@@ -475,7 +491,7 @@ export default function AdminPanel({
                   <div className="mb-3 flex items-center justify-between">
                     <label className="flex items-center gap-2 text-xs font-bold text-gold-300">
                       <Film className="h-4 w-4" />
-                      <span>ভিডিও আপলোড (MP4 / WebM / MOV)</span>
+                      <span>Upload Video (MP4 / WebM / MOV)</span>
                     </label>
                     {(videoFile || form.video_url) && (
                       <button
@@ -483,7 +499,7 @@ export default function AdminPanel({
                         onClick={clearVideoSelection}
                         className="text-xs text-red-400 hover:underline"
                       >
-                        ভিডিও সরান
+                        Remove Video
                       </button>
                     )}
                   </div>
@@ -493,12 +509,12 @@ export default function AdminPanel({
                     <span className="text-sm font-medium text-white">
                       {videoFile
                         ? videoFile.name
-                        : 'ডিভাইস থেকে ভিডিও ফাইল সিলেক্ট করুন'}
+                        : 'Select video file from your device'}
                     </span>
                     <span className="mt-1 text-xs text-slate-400">
                       {videoFile
                         ? `${(videoFile.size / (1024 * 1024)).toFixed(2)} MB`
-                        : 'সরাসরি Supabase Storage-এ সেভ হবে'}
+                        : 'Saved permanently in Supabase Storage'}
                     </span>
                     <input
                       type="file"
@@ -511,7 +527,7 @@ export default function AdminPanel({
                   <div className="mt-3">
                     <label className="mb-1 flex items-center gap-1.5 text-[11px] text-slate-400">
                       <LinkIcon className="h-3 w-3" />
-                      <span>অথবা সরাসরি ভিডিও / YouTube লিংক দিন (ঐচ্ছিক)</span>
+                      <span>Or paste a direct Video / YouTube URL (optional)</span>
                     </label>
                     <input
                       type="url"
@@ -552,7 +568,7 @@ export default function AdminPanel({
                     }
                     className="h-4 w-4 rounded accent-gold-400"
                   />
-                  <span>এখনই VIP সদস্যদের জন্য প্রকাশ (Publish) করুন</span>
+                  <span>Publish immediately</span>
                 </label>
 
                 <button
@@ -563,7 +579,7 @@ export default function AdminPanel({
                   {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>
                     {uploadStatus ||
-                      (editingId ? 'পরিবর্তন সেভ করুন' : 'মেথড পাবলিশ করুন')}
+                      (editingId ? 'Save Changes' : 'Publish Method')}
                   </span>
                 </button>
               </div>
@@ -573,12 +589,12 @@ export default function AdminPanel({
           <div className="lg:col-span-5">
             <div className="glass-panel rounded-2xl p-5 shadow-card">
               <h2 className="mb-4 text-base font-bold text-white">
-                আপলোড করা সব মেথড ({methods.length})
+                All Uploaded Methods ({methods.length})
               </h2>
 
               {methods.length === 0 ? (
                 <p className="py-10 text-center text-sm text-slate-400">
-                  এখনো কোনো মেথড যোগ করা হয়নি।
+                  No methods added yet.
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -602,16 +618,11 @@ export default function AdminPanel({
                         </span>
                         {(m.has_video || m.video_url) && (
                           <span className="rounded bg-gold-400/10 px-2 py-0.5 text-[10px] font-semibold text-gold-300">
-                            ভিডিও আছে
-                          </span>
-                        )}
-                        {!m.is_published && (
-                          <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-300">
-                            ড্রাফট
+                            Video
                           </span>
                         )}
                       </div>
-                      <h3 className="text-sm font-bold text-white line-clamp-2">
+                      <h3 className="line-clamp-2 text-sm font-bold text-white">
                         {m.title}
                       </h3>
                       <div className="mt-3 flex items-center gap-2">
@@ -620,21 +631,21 @@ export default function AdminPanel({
                           className="inline-flex items-center gap-1 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/10 hover:text-white"
                         >
                           <Eye className="h-3.5 w-3.5" />
-                          দেখুন
+                          View
                         </button>
                         <button
                           onClick={() => handleEditClick(m)}
                           className="inline-flex items-center gap-1 rounded-lg bg-gold-400/10 px-2.5 py-1.5 text-xs text-gold-300 hover:bg-gold-400/20"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
-                          এডিট
+                          Edit
                         </button>
                         <button
                           onClick={() => handleDelete(m)}
                           className="ml-auto inline-flex items-center gap-1 rounded-lg bg-red-500/10 px-2.5 py-1.5 text-xs text-red-300 hover:bg-red-500/20"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          ডিলিট
+                          Delete
                         </button>
                       </div>
                     </div>
@@ -648,10 +659,10 @@ export default function AdminPanel({
         <div className="glass-panel overflow-hidden rounded-2xl shadow-card">
           <div className="border-b border-white/10 p-5">
             <h2 className="text-base font-bold text-white">
-              টেলিগ্রাম সদস্যদের VIP অ্যাক্সেস ম্যানেজ করুন
+              Manage Telegram VIP Members
             </h2>
             <p className="mt-1 text-xs text-slate-400">
-              VIP চালু করলে সদস্যের টেলিগ্রামে অটোমেটিক কনফার্মেশন মেসেজ চলে যাবে!
+              Activating VIP automatically sends a confirmation message to the member on Telegram!
             </p>
           </div>
 
@@ -664,45 +675,50 @@ export default function AdminPanel({
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-white/10 bg-obsidian-900/70 text-xs text-slate-400">
                   <tr>
-                    <th className="px-5 py-3.5">টেলিগ্রাম সদস্য</th>
-                    <th className="px-5 py-3.5">রোল</th>
-                    <th className="px-5 py-3.5">স্ট্যাটাস</th>
-                    <th className="px-5 py-3.5 text-right">অ্যাকশন</th>
+                    <th className="px-5 py-3.5">Telegram Member</th>
+                    <th className="px-5 py-3.5">Role</th>
+                    <th className="px-5 py-3.5">Status</th>
+                    <th className="px-5 py-3.5 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
                   {profiles.map((p) => (
                     <tr key={p.id} className="hover:bg-white/[0.02]">
                       <td className="px-5 py-4">
-                        <p className="font-semibold text-white">
-                          {p.full_name || 'নাম নেই'}
-                        </p>
-                        <p className="text-xs text-slate-400">
-                          {p.telegram_username ? `@${p.telegram_username}` : ''}{' '}
-                          {p.telegram_id ? `(ID: ${p.telegram_id})` : p.email}
-                        </p>
+                        <div className="flex items-center gap-3">
+                          <MemberAvatar member={p} />
+                          <div>
+                            <p className="font-semibold text-white">
+                              {p.full_name || 'Unnamed User'}
+                            </p>
+                            <p className="text-xs text-slate-400">
+                              {p.telegram_username ? `@${p.telegram_username}` : ''}{' '}
+                              {p.telegram_id ? `(ID: ${p.telegram_id})` : p.email}
+                            </p>
+                          </div>
+                        </div>
                       </td>
                       <td className="px-5 py-4">
-                        <span className="rounded-md bg-white/5 px-2.5 py-1 text-xs text-slate-300">
-                          {p.role === 'admin' ? 'অ্যাডমিন' : 'সদস্য'}
+                        <span className="rounded-md bg-white/5 px-2.5 py-1 text-xs capitalize text-slate-300">
+                          {p.role}
                         </span>
                       </td>
                       <td className="px-5 py-4">
                         {p.is_premium || p.role === 'admin' ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
                             <Crown className="h-3 w-3" />
-                            VIP প্রিমিয়াম
+                            VIP Lifetime
                           </span>
                         ) : (
                           <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-slate-400">
-                            সাধারণ
+                            Free
                           </span>
                         )}
                       </td>
                       <td className="px-5 py-4 text-right">
                         {p.role === 'admin' ? (
                           <span className="text-xs text-slate-500">
-                            স্থায়ী অ্যাডমিন
+                            Permanent Admin
                           </span>
                         ) : (
                           <button
@@ -713,7 +729,7 @@ export default function AdminPanel({
                                 : 'gold-btn'
                             }`}
                           >
-                            {p.is_premium ? 'VIP বন্ধ করুন' : 'VIP চালু করুন'}
+                            {p.is_premium ? 'Revoke VIP' : 'Activate VIP'}
                           </button>
                         )}
                       </td>

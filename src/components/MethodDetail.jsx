@@ -32,9 +32,9 @@ function getEmbedUrl(url) {
 function formatDate(dateString) {
   if (!dateString) return '';
   try {
-    return new Date(dateString).toLocaleDateString('bn-BD', {
+    return new Date(dateString).toLocaleDateString('en-US', {
       year: 'numeric',
-      month: 'long',
+      month: 'short',
       day: 'numeric',
     });
   } catch {
@@ -42,14 +42,14 @@ function formatDate(dateString) {
   }
 }
 
-export default function MethodDetail({ method, loading, onBack }) {
+export default function MethodDetail({ method, loading, onBack, t }) {
   const [copied, setCopied] = useState(false);
 
   if (loading) {
     return (
       <div className="mx-auto flex max-w-4xl flex-col items-center justify-center px-4 py-24 text-slate-400">
         <Loader2 className="mb-3 h-8 w-8 animate-spin text-gold-400" />
-        <p className="text-sm">মেথডের বিস্তারিত লোড হচ্ছে...</p>
+        <p className="text-sm">{t.loadingMethod}</p>
       </div>
     );
   }
@@ -72,25 +72,24 @@ export default function MethodDetail({ method, loading, onBack }) {
         className="mb-6 inline-flex items-center gap-2 rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2 text-sm font-medium text-slate-300 transition hover:border-gold-400/40 hover:text-gold-300"
       >
         <ArrowLeft className="h-4 w-4" />
-        <span>সব মেথডের তালিকায় ফিরে যান</span>
+        <span>{t.backToVault}</span>
       </button>
 
       <div className="glass-panel overflow-hidden rounded-3xl shadow-card">
-        {/* Header */}
         <div className="border-b border-white/10 p-6 sm:p-8">
           <div className="mb-3 flex flex-wrap items-center gap-2.5">
             {method.access_tier === 'free' ? (
               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-400/15 px-3 py-1 text-xs font-bold text-emerald-300">
-                FREE প্ল্যান মেথড
+                {t.freeBadge}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 rounded-full border border-gold-400/30 bg-gold-400/15 px-3 py-1 text-xs font-bold text-gold-300">
                 <Crown className="h-3.5 w-3.5" />
-                VIP মেথড
+                {t.vipBadge}
               </span>
             )}
             <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium text-slate-300">
-              {method.category || 'সাধারণ'}
+              {method.category || 'General'}
             </span>
             <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
               <Calendar className="h-3.5 w-3.5" />
@@ -109,12 +108,11 @@ export default function MethodDetail({ method, loading, onBack }) {
           )}
         </div>
 
-        {/* Video Section */}
         {method.video_url && (
           <div className="border-b border-white/10 bg-obsidian-950/70 p-6 sm:p-8">
             <div className="mb-3 flex items-center gap-2 text-sm font-bold text-gold-300">
               <PlayCircle className="h-4 w-4" />
-              <span>ভিডিও টিউটোরিয়াল</span>
+              <span>{t.videoTutorial}</span>
             </div>
 
             {embedUrl ? (
@@ -135,20 +133,17 @@ export default function MethodDetail({ method, loading, onBack }) {
                   playsInline
                   preload="metadata"
                   className="max-h-[520px] w-full bg-black"
-                >
-                  আপনার ব্রাউজার এই ভিডিওটি সাপোর্ট করে না।
-                </video>
+                />
               </div>
             )}
           </div>
         )}
 
-        {/* Detailed Method Body */}
         <div className="p-6 sm:p-8">
           <div className="mb-4 flex items-center justify-between gap-4">
             <div className="flex items-center gap-2 text-sm font-bold text-white">
               <BookOpen className="h-4 w-4 text-gold-400" />
-              <span>পদ্ধতির সম্পূর্ণ বিস্তারিত</span>
+              <span>{t.fullMethodDetails}</span>
             </div>
 
             <button
@@ -158,18 +153,18 @@ export default function MethodDetail({ method, loading, onBack }) {
               {copied ? (
                 <>
                   <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  <span className="text-emerald-300">কপি হয়েছে</span>
+                  <span className="text-emerald-300">{t.copied}</span>
                 </>
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5" />
-                  <span>কপি করুন</span>
+                  <span>{t.copy}</span>
                 </>
               )}
             </button>
           </div>
 
-          <div className="rounded-2xl border border-white/5 bg-obsidian-950/60 p-5 text-[15px] leading-8 text-slate-200 whitespace-pre-line sm:p-6">
+          <div className="whitespace-pre-line rounded-2xl border border-white/5 bg-obsidian-950/60 p-5 text-[15px] leading-8 text-slate-200 sm:p-6">
             {method.content}
           </div>
         </div>

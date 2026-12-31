@@ -50,12 +50,26 @@ const pool = process.env.DATABASE_URL
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 200 * 1024 * 1024 }, // 200MB max
+  limits: { fileSize: 200 * 1024 * 1024 },
 });
 
 app.use(express.json({ limit: '5mb' }));
 
-// Helper: Send Telegram message via Bot API
+function formatUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    telegram_id: row.telegram_id,
+    telegram_username: row.telegram_username,
+    full_name: row.full_name,
+    role: row.role,
+    is_premium: row.is_premium,
+    avatar_url: row.avatar_file_id ? `/api/avatar/${row.telegram_id}` : null,
+    created_at: row.created_at,
+  };
+}
+
+// Helper: Send Telegram message via Bot API (English + Premium Emojis)
 async function sendTelegramMessage(chatId, text) {
   if (!TELEGRAM_BOT_TOKEN) return;
   try {
@@ -76,7 +90,25 @@ async function sendTelegramMessage(chatId, text) {
   }
 }
 
-// Core handler for any incoming Telegram message (used by both Webhook & local Polling)
+// Helper: Fetch user's Telegram profile photo file_id
+async function fetchTelegramAvatarFileId(telegramUserId) {
+  if (!TELEGRAM_BOT_TOKEN || !telegramUserId) return null;
+  try {
+    const res = await fetch(
+      `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUserProfilePhotos?user_id=${telegramUserId}&limit=1`
+    );
+    const data = await res.json();
+    const photos = data?.result?.photos?.[0];
+    if (!photos || photos.length === 0) return null;
+    // Pick medium/best photo size
+    const best = photos[Math.min(1, photos.length - 1)] || photos[0];
+    return best?.file_id || null;
+  } catch {
+    return null;
+  }
+}
+
+// Core handler for incoming Telegram messages (Webhook & local Polling)
 async function handleTelegramMessage(message) {
   if (!message || !message.text || !message.from || !pool) return;
 
@@ -99,7 +131,7 @@ async function handleTelegramMessage(message) {
     ) {
       await sendTelegramMessage(
         chatId,
-        '❌ এই লগইন লিংকটির মেয়াদ শেষ হয়ে গেছে। অনুগ্রহ করে ওয়েবসাইটে গিয়ে আবার <b>Login with Telegram</b> বাটনে ক্লিক করুন।'
+        `⚠️ <b>Login Session Expired</b>\n\n⏳ This login link has expired or was already used.\n\n🚀 Please return to <b>Nexvora VIP</b> and tap <b>Login with Telegram</b> again.`
       );
       return;
     }
@@ -109,22 +141,25 @@ async function handleTelegramMessage(message) {
       from.username ||
       `User ${from.id}`;
 
+    const avatarFileId = await fetchTelegramAvatarFileId(from.id);
     const isConfiguredAdmin = ADMIN_TELEGRAM_IDS.includes(String(from.id));
 
     const { rows: userRows } = await pool.query(
-      `insert into public.vip_users (telegram_id, telegram_username, full_name, role, is_premium)
-       values ($1, $2, $3, $4, $5)
+      `insert into public.vip_users (telegram_id, telegram_username, full_name, avatar_file_id, role, is_premium)
+       values ($1, $2, $3, $4, $5, $6)
        on conflict (telegram_id) do update
        set telegram_username = excluded.telegram_username,
            full_name = excluded.full_name,
-           role = case when $6 then 'admin' else public.vip_users.role end,
-           is_premium = case when $6 then true else public.vip_users.is_premium end,
+           avatar_file_id = coalesce(excluded.avatar_file_id, public.vip_users.avatar_file_id),
+           role = case when $7 then 'admin' else public.vip_users.role end,
+           is_premium = case when $7 then true else public.vip_users.is_premium end,
            updated_at = now()
        returning *`,
       [
         from.id,
         from.username || null,
         fullName,
+        avatarFileId,
         isConfiguredAdmin ? 'admin' : 'member',
         isConfiguredAdmin,
         isConfiguredAdmin,
@@ -140,14 +175,27 @@ async function handleTelegramMessage(message) {
       [vipUser.id, code]
     );
 
+    const statusBadge =
+      vipUser.role === 'admin'
+        ? '👑 <b>Admin VIP Access</b>'
+        : vipUser.is_premium
+        ? '💎 <b>Lifetime VIP Member</b>'
+        : '✨ <b>Free Starter Member</b>';
+
     await sendTelegramMessage(
       chatId,
-      `✅ <b>Nexvora VIP লগইন সফল হয়েছে!</b>\n\nস্বাগতম, <b>${fullName}</b>!\nএখন ব্রাউজারে (ওয়েবসাইটে) ফিরে যান — আপনার অ্যাকাউন্ট অটোমেটিক লগইন হয়ে গেছে।`
+      `👑 <b>NEXVORA VIP — LOGIN APPROVED</b> ✅\n\n` +
+        `✨ Welcome back, <b>${fullName}</b>!\n` +
+        `🔐 Account Status: ${statusBadge}\n\n` +
+        `🚀 <b>Return to your browser now</b> — you have been automatically logged into the <b>Nexvora VIP Vault</b>!`
     );
   } else if (text === '/start') {
     await sendTelegramMessage(
       chatId,
-      `👋 <b>Nexvora VIP Bot</b>-এ স্বাগতম!\n\nলগইন করতে আমাদের ওয়েবসাইটে গিয়ে <b>Login with Telegram</b> বাটনে ক্লিক করুন।\n\nআপনার Telegram ID: <code>${from.id}</code>`
+      `👑 <b>Welcome to NEXVORA VIP Official Bot</b> ✨\n\n` +
+        `⚡ Unlock tested & working paid methods, exclusive video walkthroughs, and private VIP drops.\n\n` +
+        `🔐 To sign in, open the <b>Nexvora VIP</b> website and tap <b>Login with Telegram</b>.\n\n` +
+        `🆔 Your Telegram ID: <code>${from.id}</code>`
     );
   }
 }
@@ -199,7 +247,6 @@ async function setupTelegramBot() {
       console.error('[Telegram] setWebhook failed:', err.message);
     }
   } else {
-    // Local development fallback: clear webhook & poll Telegram updates
     try {
       await fetch(
         `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/deleteWebhook`
@@ -232,7 +279,7 @@ async function setupTelegramBot() {
   }
 }
 
-// Auth middleware: attaches req.user if valid JWT token is present
+// Auth middleware
 async function optionalAuth(req, _res, next) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
@@ -243,10 +290,10 @@ async function optionalAuth(req, _res, next) {
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
     const { rows } = await pool.query(
-      'select id, telegram_id, telegram_username, full_name, role, is_premium, created_at from public.vip_users where id = $1',
+      'select id, telegram_id, telegram_username, full_name, avatar_file_id, role, is_premium, created_at from public.vip_users where id = $1',
       [decoded.sub]
     );
-    req.user = rows[0] || null;
+    req.user = formatUser(rows[0]);
   } catch {
     req.user = null;
   }
@@ -255,7 +302,7 @@ async function optionalAuth(req, _res, next) {
 
 function requireAdmin(req, res, next) {
   if (!req.user || req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'শুধুমাত্র অ্যাডমিন অ্যাক্সেস অনুমোদিত।' });
+    return res.status(403).json({ error: 'Admin access required.' });
   }
   next();
 }
@@ -268,24 +315,64 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     telegramConfigured: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_BOT_USERNAME),
     botUsername: TELEGRAM_BOT_USERNAME || null,
-    supportTelegram: (process.env.ADMIN_TELEGRAM_USERNAME || TELEGRAM_BOT_USERNAME || '').replace(/^@/, '') || null,
+    supportTelegram:
+      (
+        process.env.ADMIN_TELEGRAM_USERNAME ||
+        TELEGRAM_BOT_USERNAME ||
+        ''
+      ).replace(/^@/, '') || null,
     databaseConfigured: Boolean(pool),
   });
 });
 
 // ============================================================
-// Telegram Login Flow (Deep-Link + Webhook)
+// Secure Telegram Profile Photo Proxy (Never exposes Bot Token)
+// ============================================================
+app.get('/api/avatar/:telegramId', async (req, res) => {
+  if (!pool || !TELEGRAM_BOT_TOKEN) return res.sendStatus(404);
+  try {
+    const { rows } = await pool.query(
+      'select avatar_file_id from public.vip_users where telegram_id = $1',
+      [req.params.telegramId]
+    );
+    const fileId = rows[0]?.avatar_file_id;
+    if (!fileId) return res.sendStatus(404);
+
+    const fileRes = await fetch(
+      `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(
+        fileId
+      )}`
+    );
+    const fileData = await fileRes.json();
+    const filePath = fileData?.result?.file_path;
+    if (!filePath) return res.sendStatus(404);
+
+    const imgRes = await fetch(
+      `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${filePath}`
+    );
+    if (!imgRes.ok) return res.sendStatus(404);
+
+    const contentType = imgRes.headers.get('content-type') || 'image/jpeg';
+    const buffer = Buffer.from(await imgRes.arrayBuffer());
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(buffer);
+  } catch {
+    res.sendStatus(404);
+  }
+});
+
+// ============================================================
+// Telegram Login Flow
 // ============================================================
 app.post('/api/auth/telegram/start', async (_req, res) => {
   if (!pool) {
-    return res
-      .status(500)
-      .json({ error: 'DATABASE_URL কনফিগার করা হয়নি।' });
+    return res.status(500).json({ error: 'DATABASE_URL is not configured.' });
   }
   if (!TELEGRAM_BOT_USERNAME || !TELEGRAM_BOT_TOKEN) {
     return res.status(500).json({
       error:
-        'টেলিগ্রাম বট এখনো কনফিগার করা হয়নি। Render-এ TELEGRAM_BOT_TOKEN এবং TELEGRAM_BOT_USERNAME সেট করুন।',
+        'Telegram bot is not configured yet. Please set TELEGRAM_BOT_TOKEN and TELEGRAM_BOT_USERNAME.',
     });
   }
 
@@ -304,7 +391,7 @@ app.post('/api/auth/telegram/start', async (_req, res) => {
     });
   } catch (err) {
     console.error('telegram/start error:', err);
-    res.status(500).json({ error: 'টেলিগ্রাম লগইন সেশন তৈরি করতে সমস্যা হয়েছে।' });
+    res.status(500).json({ error: 'Failed to initialize Telegram login.' });
   }
 });
 
@@ -315,7 +402,7 @@ app.get('/api/auth/telegram/status/:code', async (req, res) => {
     const { code } = req.params;
     const { rows } = await pool.query(
       `select s.code, s.status, s.expires_at,
-              u.id, u.telegram_id, u.telegram_username, u.full_name, u.role, u.is_premium
+              u.id, u.telegram_id, u.telegram_username, u.full_name, u.avatar_file_id, u.role, u.is_premium
        from public.telegram_login_sessions s
        left join public.vip_users u on u.id = s.user_id
        where s.code = $1`,
@@ -323,31 +410,23 @@ app.get('/api/auth/telegram/status/:code', async (req, res) => {
     );
 
     const session = rows[0];
-    if (!session) {
-      return res.status(404).json({ status: 'not_found' });
-    }
-    if (new Date(session.expires_at) < new Date() && session.status === 'pending') {
+    if (!session) return res.status(404).json({ status: 'not_found' });
+    if (
+      new Date(session.expires_at) < new Date() &&
+      session.status === 'pending'
+    ) {
       return res.json({ status: 'expired' });
     }
     if (session.status !== 'approved' || !session.id) {
       return res.json({ status: session.status });
     }
 
-    // Mark session consumed so it cannot be reused
     await pool.query(
       `update public.telegram_login_sessions set status = 'consumed' where code = $1`,
       [code]
     );
 
-    const user = {
-      id: session.id,
-      telegram_id: session.telegram_id,
-      telegram_username: session.telegram_username,
-      full_name: session.full_name,
-      role: session.role,
-      is_premium: session.is_premium,
-    };
-
+    const user = formatUser(session);
     const token = jwt.sign(
       { sub: user.id, tg: user.telegram_id, role: user.role },
       JWT_SECRET,
@@ -357,11 +436,10 @@ app.get('/api/auth/telegram/status/:code', async (req, res) => {
     res.json({ status: 'approved', token, user });
   } catch (err) {
     console.error('telegram/status error:', err);
-    res.status(500).json({ error: 'স্ট্যাটাস চেক করতে সমস্যা হয়েছে।' });
+    res.status(500).json({ error: 'Failed to check login status.' });
   }
 });
 
-// Telegram Bot Webhook Endpoint
 app.post('/api/telegram/webhook', async (req, res) => {
   res.sendStatus(200);
   try {
@@ -378,7 +456,7 @@ app.get('/api/auth/me', optionalAuth, (req, res) => {
 });
 
 // ============================================================
-// Methods API (Titles public, Free methods open, VIP methods protected)
+// Methods API
 // ============================================================
 app.get('/api/methods', optionalAuth, async (req, res) => {
   if (!pool) return res.status(500).json({ error: 'Database not configured' });
@@ -397,7 +475,7 @@ app.get('/api/methods', optionalAuth, async (req, res) => {
     res.json({ methods: rows });
   } catch (err) {
     console.error('GET /api/methods error:', err);
-    res.status(500).json({ error: 'মেথড তালিকা লোড করা যায়নি।' });
+    res.status(500).json({ error: 'Failed to load methods.' });
   }
 });
 
@@ -410,7 +488,7 @@ app.get('/api/methods/:id', optionalAuth, async (req, res) => {
     );
     const method = rows[0];
     if (!method) {
-      return res.status(404).json({ error: 'মেথডটি পাওয়া যায়নি।' });
+      return res.status(404).json({ error: 'Method not found.' });
     }
 
     const isFreeMethod = method.access_tier === 'free';
@@ -421,18 +499,18 @@ app.get('/api/methods/:id', optionalAuth, async (req, res) => {
     if (!isFreeMethod && !isPremiumOrAdmin) {
       return res
         .status(403)
-        .json({ error: 'এই মেথডের বিস্তারিত দেখার জন্য VIP মেম্বারশিপ প্রয়োজন।' });
+        .json({ error: 'VIP Membership is required to view this method.' });
     }
 
     res.json({ method });
   } catch (err) {
     console.error('GET /api/methods/:id error:', err);
-    res.status(500).json({ error: 'মেথডের বিস্তারিত লোড করা যায়নি।' });
+    res.status(500).json({ error: 'Failed to load method details.' });
   }
 });
 
 // ============================================================
-// Admin API: Create, Update, Delete Methods & Upload Video
+// Admin API
 // ============================================================
 app.post(
   '/api/admin/upload-video',
@@ -441,18 +519,20 @@ app.post(
   upload.single('video'),
   async (req, res) => {
     if (!req.file) {
-      return res.status(400).json({ error: 'কোনো ভিডিও ফাইল সিলেক্ট করা হয়নি।' });
+      return res.status(400).json({ error: 'No video file selected.' });
     }
     if (!supabaseStorage) {
       return res.status(500).json({
         error:
-          'ভিডিও আপলোডের জন্য SUPABASE_URL এবং SUPABASE_SERVICE_ROLE_KEY কনফিগার করুন।',
+          'Configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for video uploads.',
       });
     }
 
     try {
       const ext = req.file.originalname.split('.').pop()?.toLowerCase() || 'mp4';
-      const filePath = `videos/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const filePath = `videos/${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 8)}.${ext}`;
 
       const { error: uploadError } = await supabaseStorage.storage
         .from('method-videos')
@@ -474,7 +554,7 @@ app.post(
       });
     } catch (err) {
       console.error('Video upload error:', err);
-      res.status(500).json({ error: 'ভিডিও আপলোড ব্যর্থ হয়েছে: ' + err.message });
+      res.status(500).json({ error: 'Video upload failed: ' + err.message });
     }
   }
 );
@@ -492,7 +572,9 @@ app.post('/api/admin/methods', optionalAuth, requireAdmin, async (req, res) => {
     access_tier,
   } = req.body;
   if (!title?.trim() || !content?.trim()) {
-    return res.status(400).json({ error: 'টাইটেল এবং বিস্তারিত অবশ্যই লিখতে হবে।' });
+    return res
+      .status(400)
+      .json({ error: 'Title and detailed content are required.' });
   }
   const tier = access_tier === 'free' ? 'free' : 'vip';
   try {
@@ -502,7 +584,7 @@ app.post('/api/admin/methods', optionalAuth, requireAdmin, async (req, res) => {
        returning *`,
       [
         title.trim(),
-        category?.trim() || 'সাধারণ',
+        category?.trim() || 'General',
         summary?.trim() || null,
         content.trim(),
         video_url?.trim() || null,
@@ -515,83 +597,90 @@ app.post('/api/admin/methods', optionalAuth, requireAdmin, async (req, res) => {
     res.json({ method: rows[0] });
   } catch (err) {
     console.error('POST /api/admin/methods error:', err);
-    res.status(500).json({ error: 'মেথড সেভ করতে সমস্যা হয়েছে।' });
+    res.status(500).json({ error: 'Failed to save method.' });
   }
 });
 
-app.put('/api/admin/methods/:id', optionalAuth, requireAdmin, async (req, res) => {
-  if (!pool) return res.status(500).json({ error: 'Database not configured' });
-  const {
-    title,
-    category,
-    summary,
-    content,
-    video_url,
-    video_path,
-    is_published,
-    access_tier,
-  } = req.body;
-  const tier = access_tier === 'free' ? 'free' : 'vip';
-  try {
-    const { rows } = await pool.query(
-      `update public.methods
-       set title = $1, category = $2, summary = $3, content = $4,
-           video_url = $5, video_path = $6, is_published = $7, access_tier = $8, updated_at = now()
-       where id = $9
-       returning *`,
-      [
-        title?.trim(),
-        category?.trim() || 'সাধারণ',
-        summary?.trim() || null,
-        content?.trim(),
-        video_url?.trim() || null,
-        video_path || null,
-        is_published ?? true,
-        tier,
-        req.params.id,
-      ]
-    );
-    res.json({ method: rows[0] });
-  } catch (err) {
-    console.error('PUT /api/admin/methods/:id error:', err);
-    res.status(500).json({ error: 'মেথড আপডেট করতে সমস্যা হয়েছে।' });
-  }
-});
-
-app.delete('/api/admin/methods/:id', optionalAuth, requireAdmin, async (req, res) => {
-  if (!pool) return res.status(500).json({ error: 'Database not configured' });
-  try {
-    const { rows } = await pool.query(
-      `delete from public.methods where id = $1 returning video_path`,
-      [req.params.id]
-    );
-    if (rows[0]?.video_path && supabaseStorage) {
-      await supabaseStorage.storage
-        .from('method-videos')
-        .remove([rows[0].video_path]);
+app.put(
+  '/api/admin/methods/:id',
+  optionalAuth,
+  requireAdmin,
+  async (req, res) => {
+    if (!pool) return res.status(500).json({ error: 'Database not configured' });
+    const {
+      title,
+      category,
+      summary,
+      content,
+      video_url,
+      video_path,
+      is_published,
+      access_tier,
+    } = req.body;
+    const tier = access_tier === 'free' ? 'free' : 'vip';
+    try {
+      const { rows } = await pool.query(
+        `update public.methods
+         set title = $1, category = $2, summary = $3, content = $4,
+             video_url = $5, video_path = $6, is_published = $7, access_tier = $8, updated_at = now()
+         where id = $9
+         returning *`,
+        [
+          title?.trim(),
+          category?.trim() || 'General',
+          summary?.trim() || null,
+          content?.trim(),
+          video_url?.trim() || null,
+          video_path || null,
+          is_published ?? true,
+          tier,
+          req.params.id,
+        ]
+      );
+      res.json({ method: rows[0] });
+    } catch (err) {
+      console.error('PUT /api/admin/methods/:id error:', err);
+      res.status(500).json({ error: 'Failed to update method.' });
     }
-    res.json({ ok: true });
-  } catch (err) {
-    console.error('DELETE /api/admin/methods/:id error:', err);
-    res.status(500).json({ error: 'মেথড ডিলিট করতে সমস্যা হয়েছে।' });
   }
-});
+);
 
-// ============================================================
-// Admin API: Manage Telegram VIP Users
-// ============================================================
+app.delete(
+  '/api/admin/methods/:id',
+  optionalAuth,
+  requireAdmin,
+  async (req, res) => {
+    if (!pool) return res.status(500).json({ error: 'Database not configured' });
+    try {
+      const { rows } = await pool.query(
+        `delete from public.methods where id = $1 returning video_path`,
+        [req.params.id]
+      );
+      if (rows[0]?.video_path && supabaseStorage) {
+        await supabaseStorage.storage
+          .from('method-videos')
+          .remove([rows[0].video_path]);
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('DELETE /api/admin/methods/:id error:', err);
+      res.status(500).json({ error: 'Failed to delete method.' });
+    }
+  }
+);
+
 app.get('/api/admin/users', optionalAuth, requireAdmin, async (_req, res) => {
   if (!pool) return res.status(500).json({ error: 'Database not configured' });
   try {
     const { rows } = await pool.query(
-      `select id, telegram_id, telegram_username, full_name, role, is_premium, created_at
+      `select id, telegram_id, telegram_username, full_name, avatar_file_id, role, is_premium, created_at
        from public.vip_users
        order by created_at desc`
     );
-    res.json({ users: rows });
+    res.json({ users: rows.map(formatUser) });
   } catch (err) {
     console.error('GET /api/admin/users error:', err);
-    res.status(500).json({ error: 'সদস্য তালিকা লোড করা যায়নি।' });
+    res.status(500).json({ error: 'Failed to load members.' });
   }
 });
 
@@ -607,20 +696,23 @@ app.patch(
         `update public.vip_users
          set is_premium = $1, updated_at = now()
          where id = $2
-         returning id, telegram_id, telegram_username, full_name, role, is_premium`,
+         returning id, telegram_id, telegram_username, full_name, avatar_file_id, role, is_premium`,
         [Boolean(is_premium), req.params.id]
       );
-      const updated = rows[0];
+      const updated = formatUser(rows[0]);
       if (updated && updated.is_premium) {
         await sendTelegramMessage(
           updated.telegram_id,
-          `🎉 অভিনন্দন <b>${updated.full_name}</b>!\n\nআপনার <b>Nexvora VIP</b> প্রিমিয়াম মেম্বারশিপ সক্রিয় করা হয়েছে। এখন ওয়েবসাইটে সব প্রিমিয়াম মেথড ও ভিডিও দেখতে পারবেন!`
+          `🎉 <b>CONGRATULATIONS, ${updated.full_name}!</b> 👑\n\n` +
+            `💎 Your <b>Nexvora VIP Lifetime Membership</b> is now <b>ACTIVE</b>! ✅\n\n` +
+            `🔥 You now have full unlimited access to all exclusive paid methods, HD video walkthroughs, and future VIP drops.\n\n` +
+            `🚀 Refresh the website and explore the VIP Vault!`
         );
       }
       res.json({ user: updated });
     } catch (err) {
       console.error('PATCH /api/admin/users/:id/premium error:', err);
-      res.status(500).json({ error: 'VIP স্ট্যাটাস আপডেট করা যায়নি।' });
+      res.status(500).json({ error: 'Failed to update VIP status.' });
     }
   }
 );

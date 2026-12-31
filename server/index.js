@@ -69,22 +69,47 @@ function formatUser(row) {
   };
 }
 
-// Helper: Send Telegram message via Bot API (English + Premium Emojis)
+// Verified Telegram Animated Premium Emojis (<tg-emoji>)
+const TG_EMOJI = {
+  crown: '<tg-emoji emoji-id="5217822164362739968">👑</tg-emoji>',
+  check: '<tg-emoji emoji-id="5206607081334906820">✔️</tg-emoji>',
+  sparkle: '<tg-emoji emoji-id="5325547803936572038">✨</tg-emoji>',
+  diamond: '<tg-emoji emoji-id="5471952986970267163">💎</tg-emoji>',
+  rocket: '<tg-emoji emoji-id="5445284980978621387">🚀</tg-emoji>',
+  bolt: '<tg-emoji emoji-id="5456140674028019486">⚡</tg-emoji>',
+  party: '<tg-emoji emoji-id="5461151367559141950">🎉</tg-emoji>',
+  warn: '<tg-emoji emoji-id="5447644880824181073">⚠️</tg-emoji>',
+  pin: '<tg-emoji emoji-id="5397782960512444700">📌</tg-emoji>',
+};
+
+// Helper: Send Telegram message with animated Premium Emojis (+ automatic fallback)
 async function sendTelegramMessage(chatId, text) {
   if (!TELEGRAM_BOT_TOKEN) return;
+  const endpoint = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
   try {
-    await fetch(
-      `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`,
-      {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        parse_mode: 'HTML',
+      }),
+    });
+    const data = await res.json();
+    if (!data.ok && text.includes('<tg-emoji')) {
+      // Automatic fallback to standard emojis if Telegram rejects custom emoji on bot
+      const fallbackText = text.replace(/<tg-emoji[^>]*>(.*?)<\/tg-emoji>/g, '$1');
+      await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           chat_id: chatId,
-          text,
+          text: fallbackText,
           parse_mode: 'HTML',
         }),
-      }
-    );
+      });
+    }
   } catch (err) {
     console.error('Telegram sendMessage error:', err.message);
   }
@@ -131,7 +156,9 @@ async function handleTelegramMessage(message) {
     ) {
       await sendTelegramMessage(
         chatId,
-        `⚠️ <b>Login Session Expired</b>\n\n⏳ This login link has expired or was already used.\n\n🚀 Please return to <b>Nexvora VIP</b> and tap <b>Login with Telegram</b> again.`
+        `${TG_EMOJI.warn} <b>Login Session Expired</b>\n\n` +
+          `${TG_EMOJI.pin} This login link has expired or was already used.\n\n` +
+          `${TG_EMOJI.rocket} Please return to <b>Nexvora VIP</b> and tap <b>Login with Telegram</b> again.`
       );
       return;
     }
@@ -177,25 +204,25 @@ async function handleTelegramMessage(message) {
 
     const statusBadge =
       vipUser.role === 'admin'
-        ? '👑 <b>Admin VIP Access</b>'
+        ? `${TG_EMOJI.crown} <b>Admin VIP Access</b>`
         : vipUser.is_premium
-        ? '💎 <b>Lifetime VIP Member</b>'
-        : '✨ <b>Free Starter Member</b>';
+        ? `${TG_EMOJI.diamond} <b>Lifetime VIP Member</b>`
+        : `${TG_EMOJI.sparkle} <b>Free Starter Member</b>`;
 
     await sendTelegramMessage(
       chatId,
-      `👑 <b>NEXVORA VIP — LOGIN APPROVED</b> ✅\n\n` +
-        `✨ Welcome back, <b>${fullName}</b>!\n` +
-        `🔐 Account Status: ${statusBadge}\n\n` +
-        `🚀 <b>Return to your browser now</b> — you have been automatically logged into the <b>Nexvora VIP Vault</b>!`
+      `${TG_EMOJI.crown} <b>NEXVORA VIP — LOGIN APPROVED</b> ${TG_EMOJI.check}\n\n` +
+        `${TG_EMOJI.sparkle} Welcome back, <b>${fullName}</b>!\n` +
+        `${TG_EMOJI.pin} Account Status: ${statusBadge}\n\n` +
+        `${TG_EMOJI.rocket} <b>Return to your browser now</b> — you have been automatically logged into the <b>Nexvora VIP Vault</b>!`
     );
   } else if (text === '/start') {
     await sendTelegramMessage(
       chatId,
-      `👑 <b>Welcome to NEXVORA VIP Official Bot</b> ✨\n\n` +
-        `⚡ Unlock tested & working paid methods, exclusive video walkthroughs, and private VIP drops.\n\n` +
-        `🔐 To sign in, open the <b>Nexvora VIP</b> website and tap <b>Login with Telegram</b>.\n\n` +
-        `🆔 Your Telegram ID: <code>${from.id}</code>`
+      `${TG_EMOJI.crown} <b>Welcome to NEXVORA VIP Official Bot</b> ${TG_EMOJI.sparkle}\n\n` +
+        `${TG_EMOJI.bolt} Unlock tested & working paid methods, exclusive video walkthroughs, and private VIP drops.\n\n` +
+        `${TG_EMOJI.diamond} To sign in, open the <b>Nexvora VIP</b> website and tap <b>Login with Telegram</b>.\n\n` +
+        `${TG_EMOJI.pin} Your Telegram ID: <code>${from.id}</code>`
     );
   }
 }
@@ -703,10 +730,10 @@ app.patch(
       if (updated && updated.is_premium) {
         await sendTelegramMessage(
           updated.telegram_id,
-          `🎉 <b>CONGRATULATIONS, ${updated.full_name}!</b> 👑\n\n` +
-            `💎 Your <b>Nexvora VIP Lifetime Membership</b> is now <b>ACTIVE</b>! ✅\n\n` +
-            `🔥 You now have full unlimited access to all exclusive paid methods, HD video walkthroughs, and future VIP drops.\n\n` +
-            `🚀 Refresh the website and explore the VIP Vault!`
+          `${TG_EMOJI.party} <b>CONGRATULATIONS, ${updated.full_name}!</b> ${TG_EMOJI.crown}\n\n` +
+            `${TG_EMOJI.diamond} Your <b>Nexvora VIP Lifetime Membership</b> is now <b>ACTIVE</b>! ${TG_EMOJI.check}\n\n` +
+            `${TG_EMOJI.bolt} You now have full unlimited access to all exclusive paid methods, HD video walkthroughs, and future VIP drops.\n\n` +
+            `${TG_EMOJI.rocket} Refresh the website and explore the VIP Vault!`
         );
       }
       res.json({ user: updated });

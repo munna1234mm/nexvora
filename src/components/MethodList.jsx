@@ -237,7 +237,7 @@ export default function MethodList({
           {filteredMethods.map((method, idx) => {
             const hasVideo = Boolean(method.has_video || method.video_url);
             const isFreeMethod = method.access_tier === 'free';
-            const canAccess = isFreeMethod || isPremium;
+            const canAccess = Boolean(user) && (isFreeMethod || isPremium);
 
             return (
               <button
@@ -336,7 +336,13 @@ export default function MethodList({
                         : 'gold-btn shadow-gold'
                     }`}
                   >
-                    <span>{canAccess ? t.viewDetails : t.vipLocked}</span>
+                    <span>
+                      {canAccess
+                        ? t.viewDetails
+                        : isFreeMethod && !user
+                        ? 'Login to Unlock Free'
+                        : t.vipLocked}
+                    </span>
                     <ChevronRight className="h-4 w-4 transition group-hover:translate-x-0.5" />
                   </span>
                 </div>

@@ -35,6 +35,7 @@ export default function MethodShareLanding({
 }) {
   if (!method) return null;
 
+  const isFree = method.access_tier === 'free';
   const hasVideo = Boolean(method.has_video || method.video_url);
 
   return (
@@ -55,10 +56,17 @@ export default function MethodShareLanding({
 
         {/* Badges */}
         <div className="relative mb-4 flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-gold-400 via-gold-500 to-gold-600 px-3.5 py-1 text-xs font-extrabold tracking-wide text-white shadow-gold">
-            <Crown className="h-3.5 w-3.5" />
-            VIP EXCLUSIVE METHOD
-          </span>
+          {isFree ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-emerald-500/20 px-3.5 py-1 text-xs font-extrabold tracking-wide text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              FREE PLAN METHOD
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-gold-400 via-gold-500 to-gold-600 px-3.5 py-1 text-xs font-extrabold tracking-wide text-white shadow-gold">
+              <Crown className="h-3.5 w-3.5" />
+              VIP EXCLUSIVE METHOD
+            </span>
+          )}
 
           <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-slate-200">
             {method.category || 'General'}
@@ -110,14 +118,30 @@ export default function MethodShareLanding({
               <Lock className="h-6 w-6" />
             </div>
             <h2 className="text-lg font-extrabold text-white sm:text-xl">
-              Unlock Full Step-by-Step Guide & Video
+              {isFree
+                ? 'Login with Telegram to Unlock This Free Method'
+                : 'Unlock Full Step-by-Step Guide & Video'}
             </h2>
             <p className="mt-1 max-w-md text-xs text-slate-300 sm:text-sm">
-              Join <span className="font-bold text-gold-300">Nexvora VIP</span>{' '}
-              with a one-time payment of{' '}
-              <span className="text-slate-400 line-through">$40</span>{' '}
-              <span className="font-extrabold text-gold-300">$20</span> for 100%
-              Lifetime Access to this method and every future VIP drop!
+              {isFree ? (
+                <>
+                  This method is{' '}
+                  <span className="font-extrabold text-emerald-300">
+                    100% FREE
+                  </span>{' '}
+                  for registered members! Sign in with Telegram in one click to
+                  view the full guide immediately.
+                </>
+              ) : (
+                <>
+                  Join{' '}
+                  <span className="font-bold text-gold-300">Nexvora VIP</span>{' '}
+                  with a one-time payment of{' '}
+                  <span className="text-slate-400 line-through">$40</span>{' '}
+                  <span className="font-extrabold text-gold-300">$20</span> for
+                  100% Lifetime Access to this method and every future VIP drop!
+                </>
+              )}
             </p>
           </div>
         </div>

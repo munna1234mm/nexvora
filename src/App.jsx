@@ -123,7 +123,7 @@ export default function App() {
             const canReadVip = Boolean(me?.is_premium || me?.role === 'admin');
             const preview = await fetchMethodPreview(targetId).catch(() => null);
             if (preview && mounted) {
-              if (preview.access_tier === 'free' || canReadVip) {
+              if (me && (preview.access_tier === 'free' || canReadVip)) {
                 const full = await fetchMethodById(targetId).catch(() => null);
                 if (full && mounted) {
                   setSelectedMethod(full);
@@ -219,6 +219,15 @@ export default function App() {
 
   async function handleSelectMethod(methodSummary) {
     const isFreeMethod = methodSummary.access_tier === 'free';
+    if (!user) {
+      if (isFreeMethod) {
+        setSharedTeaserMethod(methodSummary);
+        setAuthModalOpen(true);
+      } else {
+        setLockedMethod(methodSummary);
+      }
+      return;
+    }
     if (!isFreeMethod && !isPremium) {
       setLockedMethod(methodSummary);
       return;
@@ -267,6 +276,7 @@ export default function App() {
 
   const canViewSelectedDetail =
     activeView === 'detail' &&
+    Boolean(user) &&
     (loadingDetail || selectedMethod?.access_tier === 'free' || isPremium);
 
   if (booting) {
@@ -394,7 +404,9 @@ export default function App() {
             setActiveView('admin');
           } else if (
             sharedTeaserMethod &&
-            (loggedInUser?.is_premium || loggedInUser?.role === 'admin')
+            (sharedTeaserMethod.access_tier === 'free' ||
+              loggedInUser?.is_premium ||
+              loggedInUser?.role === 'admin')
           ) {
             const full = await fetchMethodById(sharedTeaserMethod.id).catch(() => null);
             if (full) {

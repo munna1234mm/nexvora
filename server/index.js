@@ -548,6 +548,11 @@ app.get('/api/methods/:id/preview', async (req, res) => {
 
 app.get('/api/methods/:id', optionalAuth, async (req, res) => {
   if (!pool) return res.status(500).json({ error: 'Database not configured' });
+  if (!req.user) {
+    return res
+      .status(401)
+      .json({ error: 'Please login with Telegram first to access this method.' });
+  }
   try {
     const { rows } = await pool.query(
       `select * from public.methods where id = $1`,
@@ -560,7 +565,7 @@ app.get('/api/methods/:id', optionalAuth, async (req, res) => {
 
     const isFreeMethod = method.access_tier === 'free';
     const isPremiumOrAdmin = Boolean(
-      req.user?.is_premium || req.user?.role === 'admin'
+      req.user.is_premium || req.user.role === 'admin'
     );
 
     if (!isFreeMethod && !isPremiumOrAdmin) {

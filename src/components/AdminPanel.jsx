@@ -15,14 +15,14 @@ import {
   Link as LinkIcon,
 } from 'lucide-react';
 import {
-  createMethod,
-  updateMethod,
-  deleteMethod,
-  uploadMethodVideo,
-  fetchAllProfiles,
-  updateUserPremiumStatus,
-  fetchMethodDetail,
-} from '../lib/supabase';
+  createMethodApi,
+  updateMethodApi,
+  deleteMethodApi,
+  uploadVideoFile,
+  fetchAdminUsers,
+  toggleUserPremiumApi,
+  fetchMethodById,
+} from '../lib/api';
 
 const CATEGORIES = [
   'মার্কেটিং',
@@ -50,7 +50,6 @@ export default function AdminPanel({
   isDemoMode,
   demoProfiles,
   onUpdateDemoProfiles,
-  currentUserId,
 }) {
   const [activeTab, setActiveTab] = useState('methods'); // 'methods' | 'members'
   const [form, setForm] = useState(EMPTY_FORM);
@@ -61,7 +60,6 @@ export default function AdminPanel({
   const [uploadStatus, setUploadStatus] = useState('');
   const [message, setMessage] = useState({ type: '', text: '' });
 
-  // Members state
   const [profiles, setProfiles] = useState(demoProfiles || []);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
 
@@ -78,7 +76,7 @@ export default function AdminPanel({
     }
     setLoadingProfiles(true);
     try {
-      const list = await fetchAllProfiles();
+      const list = await fetchAdminUsers();
       setProfiles(list);
     } catch (err) {
       setMessage({
@@ -125,7 +123,7 @@ export default function AdminPanel({
     }
 
     try {
-      const full = await fetchMethodDetail(methodItem.id);
+      const full = await fetchMethodById(methodItem.id);
       setForm({
         title: full.title || '',
         category: full.category || 'সাধারণ',
@@ -172,7 +170,7 @@ export default function AdminPanel({
           finalVideoUrl = URL.createObjectURL(videoFile);
         } else {
           setUploadStatus('Supabase Storage-এ ভিডিও আপলোড হচ্ছে...');
-          const uploaded = await uploadMethodVideo(videoFile);
+          const uploaded = await uploadVideoFile(videoFile);
           finalVideoUrl = uploaded.video_url;
           finalVideoPath = uploaded.video_path;
           setUploadStatus('');
@@ -208,9 +206,9 @@ export default function AdminPanel({
         onMethodsChanged(nextList);
       } else {
         if (editingId) {
-          await updateMethod(editingId, payload);
+          await updateMethodApi(editingId, payload);
         } else {
-          await createMethod({ ...payload, created_by: currentUserId });
+          await createMethodApi(payload);
         }
         await onMethodsChanged();
       }
@@ -243,7 +241,7 @@ export default function AdminPanel({
       if (isDemoMode) {
         onMethodsChanged(methods.filter((m) => m.id !== methodItem.id));
       } else {
-        await deleteMethod(methodItem.id, methodItem.video_path);
+        await deleteMethodApi(methodItem.id);
         await onMethodsChanged();
       }
       if (editingId === methodItem.id) resetForm();
@@ -263,7 +261,7 @@ export default function AdminPanel({
         setProfiles(updated);
         onUpdateDemoProfiles?.(updated);
       } else {
-        await updateUserPremiumStatus(userProfile.id, nextStatus);
+        await toggleUserPremiumApi(userProfile.id, nextStatus);
         setProfiles((prev) =>
           prev.map((p) =>
             p.id === userProfile.id ? { ...p, is_premium: nextStatus } : p
@@ -280,14 +278,13 @@ export default function AdminPanel({
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-      {/* Header & Tabs */}
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
             অ্যাডমিন কন্ট্রোল প্যানেল
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            নতুন মেথড ও ভিডিও আপলোড করুন এবং VIP সদস্যদের অ্যাক্সেস ম্যানেজ করুন।
+            নতুন মেথড ও ভিডিও আপলোড করুন এবং টেলিগ্রাম VIP সদস্যদের অ্যাক্সেস ম্যানেজ করুন।
           </p>
         </div>
 
@@ -312,7 +309,7 @@ export default function AdminPanel({
             }`}
           >
             <Users className="h-4 w-4" />
-            <span>VIP সদস্য</span>
+            <span>টেলিগ্রাম VIP সদস্য</span>
           </button>
         </div>
       </div>
@@ -337,7 +334,6 @@ export default function AdminPanel({
 
       {activeTab === 'methods' ? (
         <div className="grid gap-8 lg:grid-cols-12">
-          {/* Add / Edit Form */}
           <div className="lg:col-span-7">
             <form
               onSubmit={handleSubmit}
@@ -362,7 +358,6 @@ export default function AdminPanel({
               </div>
 
               <div className="space-y-4">
-                {/* Title */}
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-300">
                     মেথডের টাইটেল *
@@ -379,7 +374,6 @@ export default function AdminPanel({
                   />
                 </div>
 
-                {/* Category & Summary */}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold text-slate-300">
@@ -416,7 +410,6 @@ export default function AdminPanel({
                   </div>
                 </div>
 
-                {/* Detailed Content */}
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-300">
                     পদ্ধতির বিস্তারিত বিবরণ *
@@ -433,7 +426,6 @@ export default function AdminPanel({
                   />
                 </div>
 
-                {/* Video Upload Section */}
                 <div className="rounded-2xl border border-dashed border-gold-400/30 bg-obsidian-900/70 p-4">
                   <div className="mb-3 flex items-center justify-between">
                     <label className="flex items-center gap-2 text-xs font-bold text-gold-300">
@@ -492,16 +484,17 @@ export default function AdminPanel({
                     />
                   </div>
 
-                  {videoPreviewUrl && !videoPreviewUrl.includes('youtube') && !videoPreviewUrl.includes('youtu.be') && (
-                    <video
-                      src={videoPreviewUrl}
-                      controls
-                      className="mt-3 max-h-48 w-full rounded-xl border border-white/10 bg-black"
-                    />
-                  )}
+                  {videoPreviewUrl &&
+                    !videoPreviewUrl.includes('youtube') &&
+                    !videoPreviewUrl.includes('youtu.be') && (
+                      <video
+                        src={videoPreviewUrl}
+                        controls
+                        className="mt-3 max-h-48 w-full rounded-xl border border-white/10 bg-black"
+                      />
+                    )}
                 </div>
 
-                {/* Published Toggle */}
                 <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-300">
                   <input
                     type="checkbox"
@@ -525,16 +518,13 @@ export default function AdminPanel({
                   {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>
                     {uploadStatus ||
-                      (editingId
-                        ? 'পরিবর্তন সেভ করুন'
-                        : 'মেথড পাবলিশ করুন')}
+                      (editingId ? 'পরিবর্তন সেভ করুন' : 'মেথড পাবলিশ করুন')}
                   </span>
                 </button>
               </div>
             </form>
           </div>
 
-          {/* Existing Methods List */}
           <div className="lg:col-span-5">
             <div className="glass-panel rounded-2xl p-5 shadow-card">
               <h2 className="mb-4 text-base font-bold text-white">
@@ -601,15 +591,13 @@ export default function AdminPanel({
           </div>
         </div>
       ) : (
-        /* Members Management Tab */
         <div className="glass-panel overflow-hidden rounded-2xl shadow-card">
           <div className="border-b border-white/10 p-5">
             <h2 className="text-base font-bold text-white">
-              রেজিস্টার্ড সদস্যদের VIP অ্যাক্সেস ম্যানেজ করুন
+              টেলিগ্রাম সদস্যদের VIP অ্যাক্সেস ম্যানেজ করুন
             </h2>
             <p className="mt-1 text-xs text-slate-400">
-              প্রাইসিং পেজ যুক্ত করার আগ পর্যন্ত এখান থেকেই এক ক্লিকে যেকোনো
-              সদস্যকে VIP প্রিমিয়াম অ্যাক্সেস দিতে বা বন্ধ করতে পারবেন।
+              VIP চালু করলে সদস্যের টেলিগ্রামে অটোমেটিক কনফার্মেশন মেসেজ চলে যাবে!
             </p>
           </div>
 
@@ -622,7 +610,7 @@ export default function AdminPanel({
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-white/10 bg-obsidian-900/70 text-xs text-slate-400">
                   <tr>
-                    <th className="px-5 py-3.5">সদস্য</th>
+                    <th className="px-5 py-3.5">টেলিগ্রাম সদস্য</th>
                     <th className="px-5 py-3.5">রোল</th>
                     <th className="px-5 py-3.5">স্ট্যাটাস</th>
                     <th className="px-5 py-3.5 text-right">অ্যাকশন</th>
@@ -635,10 +623,13 @@ export default function AdminPanel({
                         <p className="font-semibold text-white">
                           {p.full_name || 'নাম নেই'}
                         </p>
-                        <p className="text-xs text-slate-400">{p.email}</p>
+                        <p className="text-xs text-slate-400">
+                          {p.telegram_username ? `@${p.telegram_username}` : ''}{' '}
+                          {p.telegram_id ? `(ID: ${p.telegram_id})` : p.email}
+                        </p>
                       </td>
                       <td className="px-5 py-4">
-                        <span className="rounded-md bg-white/5 px-2.5 py-1 text-xs capitalize text-slate-300">
+                        <span className="rounded-md bg-white/5 px-2.5 py-1 text-xs text-slate-300">
                           {p.role === 'admin' ? 'অ্যাডমিন' : 'সদস্য'}
                         </span>
                       </td>
@@ -668,9 +659,7 @@ export default function AdminPanel({
                                 : 'gold-btn'
                             }`}
                           >
-                            {p.is_premium
-                              ? 'VIP বন্ধ করুন'
-                              : 'VIP চালু করুন'}
+                            {p.is_premium ? 'VIP বন্ধ করুন' : 'VIP চালু করুন'}
                           </button>
                         )}
                       </td>

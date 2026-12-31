@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Lock, Crown, Sparkles, LogIn, CheckCircle2 } from 'lucide-react';
+import { X, Lock, Crown, Sparkles, Send, CheckCircle2 } from 'lucide-react';
 
 export default function PremiumGateModal({
   method,
@@ -32,7 +32,8 @@ export default function PremiumGateModal({
 
         <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
           এই মেথডের সম্পূর্ণ ধাপে ধাপে বিস্তারিত গাইড এবং এক্সক্লুসিভ ভিডিও
-          টিউটোরিয়াল দেখতে আপনার <span className="font-semibold text-gold-300">Nexvora VIP</span>{' '}
+          টিউটোরিয়াল দেখতে আপনার{' '}
+          <span className="font-semibold text-gold-300">Nexvora VIP</span>{' '}
           মেম্বারশিপ সক্রিয় থাকতে হবে।
         </p>
 
@@ -60,8 +61,8 @@ export default function PremiumGateModal({
               }}
               className="gold-btn flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm"
             >
-              <LogIn className="h-4 w-4" />
-              <span>লগইন / অ্যাকাউন্ট খুলুন</span>
+              <Send className="h-4 w-4" />
+              <span>Login with Telegram</span>
             </button>
             <button
               onClick={onClose}

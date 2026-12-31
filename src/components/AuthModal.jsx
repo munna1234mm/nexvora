@@ -1,67 +1,78 @@
-import React, { useState } from 'react';
-import { X, Crown, Mail, Lock, User, Loader2 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import React, { useEffect, useRef, useState } from 'react';
+import { X, Send, Loader2, ExternalLink, CheckCircle2, ShieldCheck } from 'lucide-react';
+import {
+  startTelegramLogin,
+  checkTelegramLoginStatus,
+  setAuthToken,
+} from '../lib/api';
 
 export default function AuthModal({ isOpen, onClose, onSuccess }) {
-  const [mode, setMode] = useState('login'); // 'login' | 'signup'
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [step, setStep] = useState('idle'); // 'idle' | 'starting' | 'waiting' | 'success'
+  const [telegramUrl, setTelegramUrl] = useState('');
   const [error, setError] = useState('');
-  const [info, setInfo] = useState('');
+  const pollRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      stopPolling();
+      setStep('idle');
+      setTelegramUrl('');
+      setError('');
+    }
+    return () => stopPolling();
+  }, [isOpen]);
+
+  function stopPolling() {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  }
 
   if (!isOpen) return null;
 
-  async function handleSubmit(e) {
-    e.preventDefault();
+  async function handleStartTelegramLogin() {
     setError('');
-    setInfo('');
-    setLoading(true);
+    setStep('starting');
+    stopPolling();
 
     try {
-      if (!supabase) {
-        setError('Supabase এখনো কনফিগার করা হয়নি। অনুগ্রহ করে .env সেটআপ করুন।');
-        return;
-      }
+      const { code, telegramUrl: url } = await startTelegramLogin();
+      setTelegramUrl(url);
+      setStep('waiting');
 
-      if (mode === 'login') {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (signInError) throw signInError;
-        onSuccess?.();
-        onClose();
-      } else {
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: {
-            data: { full_name: fullName.trim() || email.split('@')[0] },
-          },
-        });
-        if (signUpError) throw signUpError;
+      // Automatically open Telegram app / web
+      window.open(url, '_blank', 'noopener,noreferrer');
 
-        if (data?.session) {
-          onSuccess?.();
-          onClose();
-        } else {
-          setInfo(
-            'অ্যাকাউন্ট তৈরি হয়েছে! অনুগ্রহ করে আপনার ইমেইল চেক করে ভেরিফাই করুন, এরপর লগইন করুন।'
-          );
-          setMode('login');
+      // Poll every 2 seconds until user taps Start in Telegram
+      pollRef.current = setInterval(async () => {
+        try {
+          const statusRes = await checkTelegramLoginStatus(code);
+          if (statusRes.status === 'approved' && statusRes.token) {
+            stopPolling();
+            setAuthToken(statusRes.token);
+            setStep('success');
+            setTimeout(() => {
+              onSuccess?.(statusRes.user);
+              onClose();
+            }, 800);
+          } else if (statusRes.status === 'expired') {
+            stopPolling();
+            setStep('idle');
+            setError('সেশনের মেয়াদ শেষ হয়ে গেছে। আবার Login with Telegram বাটনে ক্লিক করুন।');
+          }
+        } catch {
+          // keep polling briefly on transient network hiccup
         }
-      }
+      }, 2000);
     } catch (err) {
-      setError(err.message || 'লগইন করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
-    } finally {
-      setLoading(false);
+      setStep('idle');
+      setError(err.message || 'টেলিগ্রাম লগইন শুরু করতে সমস্যা হয়েছে।');
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
       <div className="glass-panel relative w-full max-w-md rounded-2xl p-6 shadow-card sm:p-8">
         <button
           onClick={onClose}
@@ -79,44 +90,11 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
             />
           </div>
           <h2 className="text-xl font-bold text-white">
-            {mode === 'login' ? 'Nexvora VIP লগইন' : 'নতুন অ্যাকাউন্ট তৈরি করুন'}
+            Nexvora VIP — টেলিগ্রাম লগইন
           </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            {mode === 'login'
-              ? 'আপনার VIP মেম্বারশিপ অ্যাকাউন্টে প্রবেশ করুন'
-              : 'প্রিমিয়াম মেথড ভল্টে যুক্ত হতে রেজিস্টার করুন'}
+          <p className="mt-1.5 text-sm text-slate-400">
+            কোনো পাসওয়ার্ড লাগবে না — এক ক্লিকে আপনার টেলিগ্রাম অ্যাকাউন্ট দিয়ে নিরাপদে লগইন করুন।
           </p>
-        </div>
-
-        <div className="mb-5 grid grid-cols-2 rounded-xl bg-obsidian-900 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('login');
-              setError('');
-            }}
-            className={`rounded-lg py-2 text-sm font-semibold transition ${
-              mode === 'login'
-                ? 'bg-obsidian-700 text-white'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            লগইন
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('signup');
-              setError('');
-            }}
-            className={`rounded-lg py-2 text-sm font-semibold transition ${
-              mode === 'signup'
-                ? 'bg-obsidian-700 text-white'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            সাইন আপ
-          </button>
         </div>
 
         {error && (
@@ -124,78 +102,72 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
             {error}
           </div>
         )}
-        {info && (
-          <div className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
-            {info}
+
+        {step === 'success' ? (
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-6 text-center">
+            <CheckCircle2 className="mx-auto mb-2 h-10 w-10 text-emerald-400" />
+            <p className="text-base font-bold text-emerald-300">
+              টেলিগ্রাম লগইন সফল হয়েছে!
+            </p>
+            <p className="mt-1 text-xs text-slate-300">
+              আপনার Nexvora VIP অ্যাকাউন্টে প্রবেশ করা হচ্ছে...
+            </p>
+          </div>
+        ) : step === 'waiting' ? (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-gold-400/30 bg-obsidian-900/90 p-5 text-center">
+              <Loader2 className="mx-auto mb-3 h-8 w-8 animate-spin text-gold-400" />
+              <p className="text-sm font-bold text-white">
+                টেলিগ্রামে কনফার্মেশনের অপেক্ষায়...
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                টেলিগ্রাম অ্যাপ ওপেন হলে নিচের <span className="font-bold text-gold-300">START</span> বাটনে ট্যাপ করুন। সাথে সাথেই ওয়েবসাইটে অটোমেটিক লগইন হয়ে যাবে!
+              </p>
+            </div>
+
+            <a
+              href={telegramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="gold-btn flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm"
+            >
+              <ExternalLink className="h-4 w-4" />
+              <span>টেলিগ্রাম ওপেন না হলে এখানে ক্লিক করুন</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                stopPolling();
+                setStep('idle');
+              }}
+              className="w-full rounded-xl border border-white/10 py-2.5 text-xs font-medium text-slate-400 transition hover:bg-white/5 hover:text-white"
+            >
+              বাতিল করুন
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <button
+              type="button"
+              disabled={step === 'starting'}
+              onClick={handleStartTelegramLogin}
+              className="gold-btn flex w-full items-center justify-center gap-2.5 rounded-xl py-3.5 text-sm shadow-gold disabled:opacity-60"
+            >
+              {step === 'starting' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+              <span>Login with Telegram</span>
+            </button>
+
+            <div className="flex items-center justify-center gap-2 text-xs text-slate-400">
+              <ShieldCheck className="h-4 w-4 text-gold-400" />
+              <span>বাটনে ক্লিক করলে অটো টেলিগ্রাম ওপেন হবে</span>
+            </div>
           </div>
         )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {mode === 'signup' && (
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-slate-300">
-                আপনার নাম
-              </label>
-              <div className="relative">
-                <User className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-500" />
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="যেমন: মুন্না ইসলাম"
-                  className="w-full rounded-xl border border-white/10 bg-obsidian-900 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 outline-none transition focus:border-gold-400/60"
-                />
-              </div>
-            </div>
-          )}
-
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              ইমেইল অ্যাড্রেস
-            </label>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-500" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className="w-full rounded-xl border border-white/10 bg-obsidian-900 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 outline-none transition focus:border-gold-400/60"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              পাসওয়ার্ড
-            </label>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-500" />
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="কমপক্ষে ৬ অক্ষর"
-                className="w-full rounded-xl border border-white/10 bg-obsidian-900 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 outline-none transition focus:border-gold-400/60"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="gold-btn flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm disabled:opacity-60"
-          >
-            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>
-              {mode === 'login' ? 'অ্যাকাউন্টে প্রবেশ করুন' : 'রেজিস্টার করুন'}
-            </span>
-          </button>
-        </form>
       </div>
     </div>
   );

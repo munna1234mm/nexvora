@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
-  supabase,
-  isSupabaseConfigured,
-  fetchMethodTitles,
-  fetchMethodDetail,
-} from './lib/supabase';
+  fetchHealth,
+  fetchCurrentUser,
+  fetchMethods,
+  fetchMethodById,
+  setAuthToken,
+} from './lib/api';
 import {
   loadDemoMethods,
   saveDemoMethods,
@@ -16,15 +17,13 @@ import MethodDetail from './components/MethodDetail';
 import AdminPanel from './components/AdminPanel';
 import AuthModal from './components/AuthModal';
 import PremiumGateModal from './components/PremiumGateModal';
-import { Crown } from 'lucide-react';
 
 export default function App() {
-  const isDemoMode = !isSupabaseConfigured;
+  const [isDemoMode, setIsDemoMode] = useState(false);
 
-  // Auth & Profile state
+  // Auth state (Telegram VIP User)
   const [user, setUser] = useState(null);
-  const [profile, setProfile] = useState(null);
-  const [demoRole, setDemoRole] = useState('admin'); // 'admin' | 'vip' | 'free' | 'guest'
+  const [demoRole, setDemoRole] = useState('admin');
   const [demoProfiles, setDemoProfiles] = useState(DEFAULT_DEMO_PROFILES);
 
   // Navigation & Modals
@@ -38,34 +37,14 @@ export default function App() {
   const [selectedMethod, setSelectedMethod] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const loadUserProfile = useCallback(async (authUser) => {
-    if (!authUser || !supabase) {
-      setProfile(null);
-      return;
-    }
-    const { data } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', authUser.id)
-      .single();
-    setProfile(
-      data || {
-        id: authUser.id,
-        email: authUser.email,
-        full_name: authUser.user_metadata?.full_name || authUser.email,
-        role: 'member',
-        is_premium: false,
-      }
-    );
-  }, []);
-
-  const loadMethods = useCallback(async () => {
+  const loadMethods = useCallback(async (demoOverride) => {
+    const useDemo = demoOverride ?? isDemoMode;
     setLoadingMethods(true);
     try {
-      if (isDemoMode) {
+      if (useDemo) {
         setMethods(loadDemoMethods());
       } else {
-        const list = await fetchMethodTitles();
+        const list = await fetchMethods();
         setMethods(list);
       }
     } catch (err) {
@@ -75,58 +54,56 @@ export default function App() {
     }
   }, [isDemoMode]);
 
-  // Initialize Auth & Methods
+  // Bootstrap: check if Express backend is reachable
   useEffect(() => {
-    loadMethods();
+    let mounted = true;
+    (async () => {
+      try {
+        const health = await fetchHealth();
+        if (!mounted) return;
+        if (!health.databaseConfigured) {
+          setIsDemoMode(true);
+          loadMethods(true);
+          return;
+        }
+        setIsDemoMode(false);
+        const [me] = await Promise.all([
+          fetchCurrentUser().catch(() => null),
+          loadMethods(false),
+        ]);
+        if (mounted) setUser(me);
+      } catch {
+        if (!mounted) return;
+        setIsDemoMode(true);
+        loadMethods(true);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
-    if (isDemoMode) return;
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      const currentUser = session?.user || null;
-      setUser(currentUser);
-      loadUserProfile(currentUser);
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      const currentUser = session?.user || null;
-      setUser(currentUser);
-      loadUserProfile(currentUser);
-      loadMethods();
-    });
-
-    return () => subscription.unsubscribe();
-  }, [isDemoMode, loadMethods, loadUserProfile]);
-
-  // Sync Demo Role to active user/profile
+  // Sync Demo Role to active user
   useEffect(() => {
     if (!isDemoMode) return;
     if (demoRole === 'guest') {
       setUser(null);
-      setProfile(null);
       if (activeView === 'admin') setActiveView('vault');
     } else if (demoRole === 'admin') {
-      const admin = demoProfiles[0];
-      setUser({ id: admin.id, email: admin.email });
-      setProfile(admin);
+      setUser(demoProfiles[0]);
     } else if (demoRole === 'vip') {
-      const vip = demoProfiles[1];
-      setUser({ id: vip.id, email: vip.email });
-      setProfile(vip);
+      setUser(demoProfiles[1]);
       if (activeView === 'admin') setActiveView('vault');
     } else {
-      const free = demoProfiles[2];
-      setUser({ id: free.id, email: free.email });
-      setProfile(free);
+      setUser(demoProfiles[2]);
       if (activeView === 'admin' || activeView === 'detail') {
         setActiveView('vault');
       }
     }
   }, [isDemoMode, demoRole, demoProfiles, activeView]);
 
-  const isAdmin = profile?.role === 'admin';
-  const isPremium = Boolean(profile?.is_premium || isAdmin);
+  const isAdmin = user?.role === 'admin';
+  const isPremium = Boolean(user?.is_premium || isAdmin);
 
   async function handleSelectMethod(methodSummary) {
     if (!isPremium) {
@@ -145,7 +122,7 @@ export default function App() {
     setLoadingDetail(true);
     setSelectedMethod(null);
     try {
-      const fullMethod = await fetchMethodDetail(methodSummary.id);
+      const fullMethod = await fetchMethodById(methodSummary.id);
       setSelectedMethod(fullMethod);
     } catch (err) {
       console.error(err);
@@ -156,13 +133,11 @@ export default function App() {
     }
   }
 
-  async function handleLogout() {
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
+  function handleLogout() {
+    setAuthToken('');
     setUser(null);
-    setProfile(null);
     setActiveView('vault');
+    loadMethods(false);
   }
 
   async function handleMethodsChanged(updatedDemoList) {
@@ -170,7 +145,7 @@ export default function App() {
       saveDemoMethods(updatedDemoList);
       setMethods(updatedDemoList);
     } else {
-      await loadMethods();
+      await loadMethods(false);
     }
   }
 
@@ -178,7 +153,6 @@ export default function App() {
     <div className="flex min-h-screen flex-col">
       <Navbar
         user={user}
-        profile={profile}
         activeView={activeView}
         setActiveView={setActiveView}
         onOpenAuth={() => setAuthModalOpen(true)}
@@ -197,7 +171,6 @@ export default function App() {
             isDemoMode={isDemoMode}
             demoProfiles={demoProfiles}
             onUpdateDemoProfiles={setDemoProfiles}
-            currentUserId={user?.id}
           />
         ) : activeView === 'detail' && isPremium ? (
           <MethodDetail
@@ -226,17 +199,22 @@ export default function App() {
               alt="Nexvora VIP"
               className="h-7 w-7 rounded-lg border border-gold-400/35 object-cover"
             />
-            <span className="gold-gradient-text font-display font-bold">Nexvora VIP</span>
+            <span className="gold-gradient-text font-display font-bold">
+              Nexvora VIP
+            </span>
             <span>— অফিশিয়াল প্রিমিয়াম মেথড শেয়ারিং প্ল্যাটফর্ম</span>
           </div>
-          <p>© {new Date().getFullYear()} Nexvora. সর্বস্বত্ব সংরক্ষিত।</p>
+          <p>© {new Date().getFullYear()} Nexvora VIP. সর্বস্বত্ব সংরক্ষিত।</p>
         </div>
       </footer>
 
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        onSuccess={() => loadMethods()}
+        onSuccess={(loggedInUser) => {
+          setUser(loggedInUser);
+          loadMethods(false);
+        }}
       />
 
       <PremiumGateModal

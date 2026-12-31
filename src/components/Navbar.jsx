@@ -1,9 +1,8 @@
 import React from 'react';
 import {
-  Crown,
   ShieldCheck,
   LogOut,
-  LogIn,
+  Send,
   LayoutGrid,
   Sparkles,
   UserCheck,
@@ -11,7 +10,6 @@ import {
 
 export default function Navbar({
   user,
-  profile,
   activeView,
   setActiveView,
   onOpenAuth,
@@ -20,8 +18,8 @@ export default function Navbar({
   demoRole,
   onSwitchDemoRole,
 }) {
-  const isAdmin = profile?.role === 'admin';
-  const isPremium = Boolean(profile?.is_premium || isAdmin);
+  const isAdmin = user?.role === 'admin';
+  const isPremium = Boolean(user?.is_premium || isAdmin);
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-obsidian-950/80 backdrop-blur-xl">
@@ -30,7 +28,7 @@ export default function Navbar({
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-2">
             <span className="inline-flex items-center gap-1 font-semibold">
               <Sparkles className="h-3.5 w-3.5" />
-              ডেমো প্রিভিউ মোড (Supabase কানেক্ট করলে লাইভ ডেটা সেভ হবে)
+              ডেমো প্রিভিউ মোড (Telegram Bot Token সেট করলে লাইভ লগইন চালু হবে)
             </span>
             <span className="hidden text-gold-400/50 sm:inline">|</span>
             <div className="inline-flex items-center gap-1.5">
@@ -121,8 +119,9 @@ export default function Navbar({
                   }`}
                 />
                 <div className="text-left leading-tight">
-                  <p className="max-w-[130px] truncate text-xs font-semibold text-white">
-                    {profile?.full_name || user.email}
+                  <p className="max-w-[140px] truncate text-xs font-semibold text-white">
+                    {user.full_name}
+                    {user.telegram_username ? ` (@${user.telegram_username})` : ''}
                   </p>
                   <p
                     className={`text-[10px] font-semibold ${
@@ -156,10 +155,10 @@ export default function Navbar({
           ) : (
             <button
               onClick={onOpenAuth}
-              className="gold-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm"
+              className="gold-btn inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm"
             >
-              <LogIn className="h-4 w-4" />
-              <span>লগইন / জয়েন</span>
+              <Send className="h-4 w-4" />
+              <span>Login with Telegram</span>
             </button>
           )}
         </div>

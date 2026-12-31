@@ -10,6 +10,7 @@ import {
   Sparkles,
   FileText,
   Layers,
+  Send,
 } from 'lucide-react';
 
 function formatDate(dateString) {
@@ -114,18 +115,19 @@ export default function MethodList({
                     : 'আপনার VIP অ্যাক্সেস সক্রিয় আছে'}
                 </span>
               </div>
-            ) : (
+            ) : !user ? (
               <button
-                onClick={user ? undefined : onOpenAuth}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-gold-400/30 bg-gold-400/10 px-3.5 py-1.5 text-xs font-semibold text-gold-300 transition hover:bg-gold-400/20"
+                onClick={onOpenAuth}
+                className="gold-btn inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-gold"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>
-                  {user
-                    ? 'VIP মেম্বারশিপ সক্রিয় নেই (প্রাইসিং শীঘ্রই)'
-                    : 'VIP অ্যাক্সেসের জন্য লগইন করুন'}
-                </span>
+                <Send className="h-3.5 w-3.5" />
+                <span>Login with Telegram</span>
               </button>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-gold-400/30 bg-gold-400/10 px-3.5 py-1.5 text-xs font-semibold text-gold-300">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>VIP মেম্বারশিপ সক্রিয় নেই (প্রাইসিং শীঘ্রই)</span>
+              </div>
             )}
           </div>
         </div>

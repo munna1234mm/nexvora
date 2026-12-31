@@ -23,7 +23,9 @@ import {
   UserX,
   Copy,
   Check,
+  Camera,
 } from 'lucide-react';
+import MethodPromoPreviewModal from './MethodPromoPreviewModal';
 import {
   createMethodApi,
   updateMethodApi,
@@ -97,6 +99,7 @@ export default function AdminPanel({
   const [saving, setSaving] = useState(false);
   const [uploadStatus, setUploadStatus] = useState('');
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [promoPreviewMethod, setPromoPreviewMethod] = useState(null);
 
   // Members state + filtering
   const [profiles, setProfiles] = useState(demoProfiles || []);
@@ -781,16 +784,36 @@ export default function AdminPanel({
                   <span>Publish immediately</span>
                 </label>
 
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="gold-btn flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm disabled:opacity-60"
-                >
-                  {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>
-                    {uploadStatus || (editingId ? 'Save Changes' : 'Publish Method')}
-                  </span>
-                </button>
+                <div className="flex flex-col gap-2.5 sm:flex-row">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="gold-btn flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm disabled:opacity-60"
+                  >
+                    {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                    <span>
+                      {uploadStatus || (editingId ? 'Save Changes' : 'Publish Method')}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!form.title.trim()}
+                    onClick={() =>
+                      setPromoPreviewMethod({
+                        title: form.title.trim(),
+                        category: form.category,
+                        summary: form.summary.trim(),
+                        access_tier: form.access_tier,
+                        has_video: Boolean(videoFile || form.video_url),
+                      })
+                    }
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-gold-400/40 bg-gold-400/10 px-4 py-3 text-xs font-bold text-gold-300 transition hover:bg-gold-400/20 disabled:opacity-40"
+                  >
+                    <Camera className="h-4 w-4" />
+                    <span>Promo Preview</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -834,7 +857,14 @@ export default function AdminPanel({
                       <h3 className="line-clamp-2 text-sm font-bold text-white">
                         {m.title}
                       </h3>
-                      <div className="mt-3 flex items-center gap-2">
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                          onClick={() => setPromoPreviewMethod(m)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-gold-400/35 bg-gold-400/15 px-2.5 py-1.5 text-xs font-bold text-gold-200 hover:bg-gold-400 hover:text-obsidian-950"
+                        >
+                          <Camera className="h-3.5 w-3.5" />
+                          Promo Screenshot
+                        </button>
                         <button
                           onClick={() => onPreviewMethod(m)}
                           className="inline-flex items-center gap-1 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/10 hover:text-white"
@@ -1313,6 +1343,10 @@ export default function AdminPanel({
           )}
         </div>
       )}
+      <MethodPromoPreviewModal
+        method={promoPreviewMethod}
+        onClose={() => setPromoPreviewMethod(null)}
+      />
     </div>
   );
 }

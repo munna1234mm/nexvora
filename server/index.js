@@ -17,7 +17,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN?.trim() || '';
-const TELEGRAM_BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || '')
+let TELEGRAM_BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || '')
   .trim()
   .replace(/^@/, '');
 const JWT_SECRET =
@@ -76,8 +76,104 @@ async function sendTelegramMessage(chatId, text) {
   }
 }
 
-// Auto-register Telegram Webhook on Render startup
-async function setupTelegramWebhook() {
+// Core handler for any incoming Telegram message (used by both Webhook & local Polling)
+async function handleTelegramMessage(message) {
+  if (!message || !message.text || !message.from || !pool) return;
+
+  const text = message.text.trim();
+  const from = message.from;
+  const chatId = message.chat.id;
+
+  if (text.startsWith('/start login_')) {
+    const code = text.replace('/start login_', '').trim();
+    const { rows: sessionRows } = await pool.query(
+      `select code, status, expires_at from public.telegram_login_sessions where code = $1`,
+      [code]
+    );
+
+    const session = sessionRows[0];
+    if (
+      !session ||
+      session.status !== 'pending' ||
+      new Date(session.expires_at) < new Date()
+    ) {
+      await sendTelegramMessage(
+        chatId,
+        '❌ এই লগইন লিংকটির মেয়াদ শেষ হয়ে গেছে। অনুগ্রহ করে ওয়েবসাইটে গিয়ে আবার <b>Login with Telegram</b> বাটনে ক্লিক করুন।'
+      );
+      return;
+    }
+
+    const fullName =
+      [from.first_name, from.last_name].filter(Boolean).join(' ') ||
+      from.username ||
+      `User ${from.id}`;
+
+    const isConfiguredAdmin = ADMIN_TELEGRAM_IDS.includes(String(from.id));
+
+    const { rows: userRows } = await pool.query(
+      `insert into public.vip_users (telegram_id, telegram_username, full_name, role, is_premium)
+       values ($1, $2, $3, $4, $5)
+       on conflict (telegram_id) do update
+       set telegram_username = excluded.telegram_username,
+           full_name = excluded.full_name,
+           role = case when $6 then 'admin' else public.vip_users.role end,
+           is_premium = case when $6 then true else public.vip_users.is_premium end,
+           updated_at = now()
+       returning *`,
+      [
+        from.id,
+        from.username || null,
+        fullName,
+        isConfiguredAdmin ? 'admin' : 'member',
+        isConfiguredAdmin,
+        isConfiguredAdmin,
+      ]
+    );
+
+    const vipUser = userRows[0];
+
+    await pool.query(
+      `update public.telegram_login_sessions
+       set status = 'approved', user_id = $1
+       where code = $2`,
+      [vipUser.id, code]
+    );
+
+    await sendTelegramMessage(
+      chatId,
+      `✅ <b>Nexvora VIP লগইন সফল হয়েছে!</b>\n\nস্বাগতম, <b>${fullName}</b>!\nএখন ব্রাউজারে (ওয়েবসাইটে) ফিরে যান — আপনার অ্যাকাউন্ট অটোমেটিক লগইন হয়ে গেছে।`
+    );
+  } else if (text === '/start') {
+    await sendTelegramMessage(
+      chatId,
+      `👋 <b>Nexvora VIP Bot</b>-এ স্বাগতম!\n\nলগইন করতে আমাদের ওয়েবসাইটে গিয়ে <b>Login with Telegram</b> বাটনে ক্লিক করুন।\n\nআপনার Telegram ID: <code>${from.id}</code>`
+    );
+  }
+}
+
+// Auto-discover Bot Username & configure Webhook (Render) or Polling (local)
+async function setupTelegramBot() {
+  if (!TELEGRAM_BOT_TOKEN) {
+    console.log('[Telegram] Skipped setup (TELEGRAM_BOT_TOKEN not set).');
+    return;
+  }
+
+  if (!TELEGRAM_BOT_USERNAME) {
+    try {
+      const meRes = await fetch(
+        `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getMe`
+      );
+      const meData = await meRes.json();
+      if (meData.ok && meData.result?.username) {
+        TELEGRAM_BOT_USERNAME = meData.result.username;
+        console.log(`[Telegram] Auto-detected bot: @${TELEGRAM_BOT_USERNAME}`);
+      }
+    } catch (err) {
+      console.error('[Telegram] getMe failed:', err.message);
+    }
+  }
+
   const publicUrl = (
     process.env.PUBLIC_URL ||
     process.env.RENDER_EXTERNAL_URL ||
@@ -86,27 +182,53 @@ async function setupTelegramWebhook() {
     .trim()
     .replace(/\/$/, '');
 
-  if (!TELEGRAM_BOT_TOKEN || !publicUrl) {
-    console.log(
-      '[Telegram] Webhook auto-setup skipped (set TELEGRAM_BOT_TOKEN and PUBLIC_URL/RENDER_EXTERNAL_URL).'
-    );
-    return;
-  }
-
-  const webhookUrl = `${publicUrl}/api/telegram/webhook`;
-  try {
-    const res = await fetch(
-      `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: webhookUrl }),
-      }
-    );
-    const data = await res.json();
-    console.log('[Telegram] setWebhook result:', data);
-  } catch (err) {
-    console.error('[Telegram] setWebhook failed:', err.message);
+  if (publicUrl) {
+    const webhookUrl = `${publicUrl}/api/telegram/webhook`;
+    try {
+      const res = await fetch(
+        `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: webhookUrl }),
+        }
+      );
+      const data = await res.json();
+      console.log('[Telegram] setWebhook result:', data);
+    } catch (err) {
+      console.error('[Telegram] setWebhook failed:', err.message);
+    }
+  } else {
+    // Local development fallback: clear webhook & poll Telegram updates
+    try {
+      await fetch(
+        `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/deleteWebhook`
+      );
+      console.log('[Telegram] Running in local polling mode.');
+      let offset = 0;
+      const poll = async () => {
+        try {
+          const res = await fetch(
+            `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates?timeout=25&offset=${offset}`
+          );
+          const data = await res.json();
+          if (data.ok && Array.isArray(data.result)) {
+            for (const update of data.result) {
+              offset = update.update_id + 1;
+              if (update.message) {
+                await handleTelegramMessage(update.message);
+              }
+            }
+          }
+        } catch {
+          // retry silently
+        }
+        setTimeout(poll, 1500);
+      };
+      poll();
+    } catch (err) {
+      console.error('[Telegram] Local polling init failed:', err.message);
+    }
   }
 }
 
@@ -241,79 +363,10 @@ app.get('/api/auth/telegram/status/:code', async (req, res) => {
 
 // Telegram Bot Webhook Endpoint
 app.post('/api/telegram/webhook', async (req, res) => {
-  // Always respond 200 OK quickly to Telegram
   res.sendStatus(200);
-
   try {
-    const message = req.body?.message;
-    if (!message || !message.text || !message.from || !pool) return;
-
-    const text = message.text.trim();
-    const from = message.from;
-    const chatId = message.chat.id;
-
-    if (text.startsWith('/start login_')) {
-      const code = text.replace('/start login_', '').trim();
-      const { rows: sessionRows } = await pool.query(
-        `select code, status, expires_at from public.telegram_login_sessions where code = $1`,
-        [code]
-      );
-
-      const session = sessionRows[0];
-      if (!session || session.status !== 'pending' || new Date(session.expires_at) < new Date()) {
-        await sendTelegramMessage(
-          chatId,
-          '❌ এই লগইন লিংকটির মেয়াদ শেষ হয়ে গেছে। অনুগ্রহ করে ওয়েবসাইটে গিয়ে আবার <b>Login with Telegram</b> বাটনে ক্লিক করুন।'
-        );
-        return;
-      }
-
-      const fullName =
-        [from.first_name, from.last_name].filter(Boolean).join(' ') ||
-        from.username ||
-        `User ${from.id}`;
-
-      const isConfiguredAdmin = ADMIN_TELEGRAM_IDS.includes(String(from.id));
-
-      // Upsert Telegram user into Supabase vip_users
-      const { rows: userRows } = await pool.query(
-        `insert into public.vip_users (telegram_id, telegram_username, full_name, role, is_premium)
-         values ($1, $2, $3, $4, $5)
-         on conflict (telegram_id) do update
-         set telegram_username = excluded.telegram_username,
-             full_name = excluded.full_name,
-             role = case when $6 then 'admin' else public.vip_users.role end,
-             is_premium = case when $6 then true else public.vip_users.is_premium end,
-             updated_at = now()
-         returning *`,
-        [
-          from.id,
-          from.username || null,
-          fullName,
-          isConfiguredAdmin ? 'admin' : 'member',
-          isConfiguredAdmin,
-          isConfiguredAdmin,
-        ]
-      );
-
-      const vipUser = userRows[0];
-
-      await pool.query(
-        `update public.telegram_login_sessions
-         set status = 'approved', user_id = $1
-         where code = $2`,
-        [vipUser.id, code]
-      );
-
-      await sendTelegramMessage(
-        chatId,
-        `✅ <b>Nexvora VIP লগইন সফল হয়েছে!</b>\n\nস্বাগতম, <b>${fullName}</b>!\nএখন ব্রাউজারে (ওয়েবসাইটে) ফিরে যান — আপনার অ্যাকাউন্ট অটোমেটিক লগইন হয়ে গেছে।`
-      );
-    } else if (text === '/start') {
-      await sendTelegramMessage(
-        chatId,
-        `👋 <b>Nexvora VIP Bot</b>-এ স্বাগতম!\n\nলগইন করতে আমাদের ওয়েবসাইটে গিয়ে <b>Login with Telegram</b> বাটনে ক্লিক করুন।\n\nআপনার Telegram ID: <code>${from.id}</code>`
-      );
+    if (req.body?.message) {
+      await handleTelegramMessage(req.body.message);
     }
   } catch (err) {
     console.error('Telegram webhook handler error:', err);
@@ -580,5 +633,5 @@ app.get('*', (_req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Nexvora VIP server running on port ${PORT}`);
-  setupTelegramWebhook();
+  setupTelegramBot();
 });

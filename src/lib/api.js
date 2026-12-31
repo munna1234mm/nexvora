@@ -149,6 +149,10 @@ export async function testBinanceApiConnection() {
   });
 }
 
+export async function fetchBinanceLiveStatus() {
+  return apiFetch('/api/admin/binance-status');
+}
+
 export async function fetchAdminTransactions() {
   return apiFetch('/api/admin/transactions');
 }

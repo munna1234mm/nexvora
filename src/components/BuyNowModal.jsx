@@ -8,15 +8,35 @@ import {
   Crown,
   AlertTriangle,
   CheckCircle2,
-  Wallet,
   Sparkles,
+  QrCode,
+  Zap,
 } from 'lucide-react';
 import { fetchPaymentConfig, verifyCryptoDepositApi } from '../lib/api';
+import { NetworkIcon, UsdtLogo } from './CryptoIcons';
 
 const NETWORKS = [
-  { id: 'BEP20', label: 'BEP20', sub: 'BNB Smart Chain (Binance)' },
-  { id: 'TRC20', label: 'TRC20', sub: 'TRON Network' },
-  { id: 'ERC20', label: 'ERC20', sub: 'Ethereum Network' },
+  {
+    id: 'BEP20',
+    label: 'BEP20',
+    name: 'BNB Smart Chain',
+    fee: 'Low Fee',
+    accent: 'border-[#F3BA2F]/60 bg-[#F3BA2F]/12',
+  },
+  {
+    id: 'TRC20',
+    label: 'TRC20',
+    name: 'TRON Network',
+    fee: 'Fast',
+    accent: 'border-[#EF0027]/60 bg-[#EF0027]/12',
+  },
+  {
+    id: 'ERC20',
+    label: 'ERC20',
+    name: 'Ethereum',
+    fee: 'ETH Chain',
+    accent: 'border-[#627EEA]/60 bg-[#627EEA]/12',
+  },
 ];
 
 export default function BuyNowModal({
@@ -33,14 +53,16 @@ export default function BuyNowModal({
   });
   const [selectedNet, setSelectedNet] = useState('BEP20');
   const [copied, setCopied] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   const [txid, setTxid] = useState('');
   const [verifying, setVerifying] = useState(false);
-  const [result, setResult] = useState(null); // { type: 'success' | 'pending' | 'error', text: string }
+  const [result, setResult] = useState(null);
 
   useEffect(() => {
     if (!isOpen) {
       setResult(null);
       setTxid('');
+      setShowQr(false);
       return;
     }
     loadConfig();
@@ -62,7 +84,6 @@ export default function BuyNowModal({
       } else {
         const data = await fetchPaymentConfig();
         setConfig(data);
-        // Auto-select first network that has an address configured
         const firstConfigured = NETWORKS.find((n) => data.addresses?.[n.id]);
         if (firstConfigured) setSelectedNet(firstConfigured.id);
       }
@@ -75,6 +96,8 @@ export default function BuyNowModal({
 
   if (!isOpen) return null;
 
+  const activeNetObj =
+    NETWORKS.find((n) => n.id === selectedNet) || NETWORKS[0];
   const activeAddress = config.addresses?.[selectedNet] || '';
   const hasAnyAddress = Boolean(
     config.addresses?.BEP20 || config.addresses?.TRC20 || config.addresses?.ERC20
@@ -130,32 +153,43 @@ export default function BuyNowModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/80 p-3 backdrop-blur-sm sm:p-4">
-      <div className="glass-panel relative my-auto w-full max-w-lg rounded-2xl border border-gold-400/35 p-5 shadow-gold sm:p-7">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/85 p-3 backdrop-blur-md sm:p-4">
+      <div className="glass-panel relative my-auto w-full max-w-lg overflow-hidden rounded-3xl border border-gold-400/40 p-5 shadow-gold sm:p-7">
+        {/* Top Glowing Accent */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-gold-400 via-gold-500 to-gold-600" />
+        <div className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-gold-400/15 blur-3xl" />
+
         <button
           onClick={onClose}
-          className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+          className="absolute right-4 top-4 rounded-xl bg-white/5 p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
         >
           <X className="h-5 w-5" />
         </button>
 
-        {/* Header */}
-        <div className="mb-5">
-          <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-400/10 px-3 py-1 text-xs font-bold text-gold-300">
+        {/* Header with USDT Coin Pill */}
+        <div className="relative mb-5">
+          <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-gold-400/40 bg-gold-400/15 px-3 py-1 text-[11px] font-extrabold tracking-wide text-gold-300">
             <Crown className="h-3.5 w-3.5" />
-            <span>VIP LIFETIME CHECKOUT</span>
+            <span>NEXVORA VIP — CRYPTO DEPOSIT</span>
           </div>
-          <h2 className="text-xl font-extrabold text-white sm:text-2xl">
-            Pay{' '}
-            <span className="gold-gradient-text">
-              ${config.vip_price_usd} USDT
-            </span>{' '}
-            & Unlock Forever
-          </h2>
-          <p className="mt-1 text-xs text-slate-400">
-            {config.autoVerifyEnabled
-              ? '⚡ Instant Binance API Auto-Verification enabled — VIP activates automatically after deposit!'
-              : 'Send USDT to the address below and submit your TxID for verification.'}
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-xl font-extrabold text-white sm:text-2xl">
+              Deposit Exactly
+            </h2>
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 font-display text-lg font-extrabold text-emerald-300">
+              <UsdtLogo className="h-5 w-5" />
+              <span>${config.vip_price_usd} USDT</span>
+            </span>
+          </div>
+
+          <p className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-400">
+            <Zap className="h-3.5 w-3.5 shrink-0 text-gold-400" />
+            <span>
+              {config.autoVerifyEnabled
+                ? 'Instant Binance API Auto-Verification is LIVE — VIP unlocks automatically!'
+                : 'Send USDT to the selected address and submit your TxID below.'}
+            </span>
           </p>
         </div>
 
@@ -164,22 +198,22 @@ export default function BuyNowModal({
             <Loader2 className="h-7 w-7 animate-spin text-gold-400" />
           </div>
         ) : !hasAnyAddress ? (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-center text-sm text-amber-200">
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 text-center text-sm text-amber-200">
             <AlertTriangle className="mx-auto mb-2 h-7 w-7 text-amber-300" />
             <p className="font-bold">Deposit Addresses Not Configured Yet</p>
             <p className="mt-1 text-xs text-amber-200/80">
-              Admin needs to add BEP20 / TRC20 / ERC20 wallet addresses from the
-              Admin Panel → Payment & API Settings.
+              Admin needs to add BEP20 / TRC20 / ERC20 wallet addresses in Admin
+              Panel → Wallets & Binance API.
             </p>
           </div>
         ) : (
-          <form onSubmit={handleVerify} className="space-y-4">
-            {/* Step 1: Select Network */}
+          <form onSubmit={handleVerify} className="relative space-y-4">
+            {/* Step 1: Select Network with Official Crypto Logos */}
             <div>
-              <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-slate-300">
-                1. Select USDT Network
+              <label className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Step 1 — Choose USDT Network
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2.5">
                 {NETWORKS.map((net) => {
                   const available = Boolean(config.addresses?.[net.id]);
                   const active = selectedNet === net.id;
@@ -192,17 +226,25 @@ export default function BuyNowModal({
                         setSelectedNet(net.id);
                         setCopied(false);
                       }}
-                      className={`rounded-xl border p-2.5 text-center transition ${
+                      className={`relative flex flex-col items-center rounded-2xl border p-3 text-center transition ${
                         active
-                          ? 'border-gold-400 bg-gold-400/15 text-white shadow-gold'
+                          ? `${net.accent} text-white shadow-gold`
                           : available
-                          ? 'border-white/10 bg-obsidian-900 text-slate-300 hover:border-gold-400/40'
-                          : 'cursor-not-allowed border-white/5 bg-obsidian-950/60 text-slate-600'
+                          ? 'border-white/10 bg-obsidian-900/90 text-slate-300 hover:border-white/25'
+                          : 'cursor-not-allowed border-white/5 bg-obsidian-950/60 opacity-45'
                       }`}
                     >
-                      <p className="text-sm font-extrabold">{net.label}</p>
-                      <p className="mt-0.5 truncate text-[10px] opacity-80">
-                        {available ? net.sub : 'Not set'}
+                      <div className="relative mb-2">
+                        <NetworkIcon network={net.id} className="h-9 w-9" />
+                        <span className="absolute -bottom-1 -right-1 rounded-full ring-2 ring-obsidian-950">
+                          <UsdtLogo className="h-4 w-4" />
+                        </span>
+                      </div>
+                      <p className="text-xs font-extrabold sm:text-sm">
+                        {net.label}
+                      </p>
+                      <p className="mt-0.5 truncate text-[10px] text-slate-400">
+                        {available ? net.name : 'Unavailable'}
                       </p>
                     </button>
                   );
@@ -210,46 +252,77 @@ export default function BuyNowModal({
               </div>
             </div>
 
-            {/* Step 2: Copy Wallet Address */}
-            <div className="rounded-2xl border border-gold-400/25 bg-obsidian-950/85 p-4">
-              <div className="mb-2 flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 font-bold text-gold-300">
-                  <Wallet className="h-3.5 w-3.5" />
-                  Send Exactly ${config.vip_price_usd} USDT ({selectedNet})
-                </span>
-                <button
-                  type="button"
-                  onClick={handleCopyAddress}
-                  className="inline-flex items-center gap-1 rounded-lg bg-gold-400/15 px-2.5 py-1 text-[11px] font-bold text-gold-300 transition hover:bg-gold-400 hover:text-obsidian-950"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="h-3 w-3" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3 w-3" />
-                      Copy Address
-                    </>
-                  )}
-                </button>
+            {/* Step 2: Deposit Address Box with Network Logo + Copy + QR Toggle */}
+            <div className="rounded-2xl border border-gold-400/25 bg-obsidian-950/90 p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <NetworkIcon network={selectedNet} className="h-6 w-6" />
+                  <div>
+                    <p className="text-xs font-extrabold text-white">
+                      USDT ({activeNetObj.label}) Address
+                    </p>
+                    <p className="text-[10px] text-slate-400">
+                      {activeNetObj.name}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowQr((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 transition hover:border-gold-400/40 hover:text-white"
+                  >
+                    <QrCode className="h-3.5 w-3.5" />
+                    <span>{showQr ? 'Hide QR' : 'QR'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyAddress}
+                    className="inline-flex items-center gap-1 rounded-lg bg-gold-400/20 px-3 py-1.5 text-[11px] font-extrabold text-gold-200 transition hover:bg-gold-400 hover:text-obsidian-950"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
-              <div className="break-all rounded-xl border border-white/10 bg-obsidian-900 px-3 py-2.5 font-mono text-xs text-white select-all">
-                {activeAddress || 'No address configured for this network'}
+              {showQr && activeAddress && (
+                <div className="mb-3 flex justify-center rounded-xl bg-white p-3">
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(
+                      activeAddress
+                    )}`}
+                    alt={`${selectedNet} QR Code`}
+                    className="h-36 w-36"
+                  />
+                </div>
+              )}
+
+              <div className="select-all break-all rounded-xl border border-white/10 bg-obsidian-900 px-3.5 py-3 font-mono text-xs text-white">
+                {activeAddress}
               </div>
 
-              <p className="mt-2 text-[11px] text-amber-300/90">
-                ⚠️ Send only <b>USDT</b> via <b>{selectedNet}</b> network.
-                Sending on the wrong network may result in permanent loss.
+              <p className="mt-2.5 text-[11px] leading-relaxed text-amber-300/90">
+                ⚠️ Send only <b>USDT</b> via <b>{selectedNet} ({activeNetObj.name})</b>.
+                Wrong network transfers cannot be recovered.
               </p>
             </div>
 
-            {/* Step 3: Enter TxID for Auto-Verification */}
+            {/* Step 3: Paste TxID */}
             <div>
-              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-300">
-                2. Paste Transaction Hash (TxID)
+              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Step 2 — Paste Transaction Hash (TxID)
               </label>
               <input
                 type="text"
@@ -257,7 +330,7 @@ export default function BuyNowModal({
                 value={txid}
                 onChange={(e) => setTxid(e.target.value)}
                 placeholder="Paste your Binance / Wallet TxID here..."
-                className="w-full rounded-xl border border-white/15 bg-obsidian-900 px-3.5 py-3 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-gold-400"
+                className="w-full rounded-xl border border-white/15 bg-obsidian-900 px-4 py-3 font-mono text-xs text-white placeholder-slate-500 outline-none transition focus:border-gold-400"
               />
             </div>
 

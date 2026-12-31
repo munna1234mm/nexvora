@@ -790,9 +790,15 @@ app.patch(
 );
 
 // ============================================================
-// Binance Official API Helper (HMAC-SHA256 Signed Deposit Check)
+// Binance Official API Helper (HMAC-SHA256 Signed Requests)
 // ============================================================
-async function binanceSignedGet(apiKey, apiSecret, endpointPath, params = {}) {
+async function binanceSignedRequest(
+  apiKey,
+  apiSecret,
+  endpointPath,
+  params = {},
+  method = 'GET'
+) {
   const queryObj = {
     ...params,
     recvWindow: 15000,
@@ -806,7 +812,7 @@ async function binanceSignedGet(apiKey, apiSecret, endpointPath, params = {}) {
 
   const url = `https://api.binance.com${endpointPath}?${queryString}&signature=${signature}`;
   const res = await fetch(url, {
-    method: 'GET',
+    method,
     headers: {
       'X-MBX-APIKEY': apiKey,
     },
@@ -816,6 +822,103 @@ async function binanceSignedGet(apiKey, apiSecret, endpointPath, params = {}) {
     throw new Error(data?.msg || `Binance API error (${res.status})`);
   }
   return data;
+}
+
+async function binanceSignedGet(apiKey, apiSecret, endpointPath, params = {}) {
+  return binanceSignedRequest(apiKey, apiSecret, endpointPath, params, 'GET');
+}
+
+async function fetchBinanceLiveSummary(apiKey, apiSecret) {
+  // 1. Check Deposit History (verifies read permission for auto-deposit verification)
+  const deposits = await binanceSignedGet(
+    apiKey,
+    apiSecret,
+    '/sapi/v1/capital/deposit/hisrec',
+    { limit: 5 }
+  );
+
+  // 2. Fetch Spot Account Balances + Funding Wallet Balances + Live Prices
+  const [spotRes, fundingRes, pricesRes] = await Promise.all([
+    binanceSignedGet(apiKey, apiSecret, '/api/v3/account').catch(() => null),
+    binanceSignedRequest(
+      apiKey,
+      apiSecret,
+      '/sapi/v1/asset/get-funding-asset',
+      {},
+      'POST'
+    ).catch(() => []),
+    fetch('https://api.binance.com/api/v3/ticker/price')
+      .then((r) => r.json())
+      .catch(() => []),
+  ]);
+
+  const priceMap = {};
+  if (Array.isArray(pricesRes)) {
+    for (const p of pricesRes) {
+      priceMap[p.symbol] = parseFloat(p.price || '0');
+    }
+  }
+
+  const STABLES = new Set(['USDT', 'USDC', 'FDUSD', 'BUSD', 'TUSD', 'DAI']);
+  const toUsd = (asset, qty) => {
+    if (!qty || qty <= 0) return 0;
+    if (STABLES.has(asset)) return qty;
+    const direct = priceMap[`${asset}USDT`];
+    if (direct) return qty * direct;
+    return 0;
+  };
+
+  let spotUsdt = 0;
+  let fundingUsdt = 0;
+  const assetTotals = {};
+
+  if (Array.isArray(spotRes?.balances)) {
+    for (const b of spotRes.balances) {
+      const qty = parseFloat(b.free || '0') + parseFloat(b.locked || '0');
+      if (qty > 0.000001) {
+        if (b.asset === 'USDT') spotUsdt += qty;
+        assetTotals[b.asset] = (assetTotals[b.asset] || 0) + qty;
+      }
+    }
+  }
+
+  if (Array.isArray(fundingRes)) {
+    for (const f of fundingRes) {
+      const qty =
+        parseFloat(f.free || '0') +
+        parseFloat(f.locked || '0') +
+        parseFloat(f.freeze || '0');
+      if (qty > 0.000001) {
+        if (f.asset === 'USDT') fundingUsdt += qty;
+        assetTotals[f.asset] = (assetTotals[f.asset] || 0) + qty;
+      }
+    }
+  }
+
+  let totalEstimatedUsd = 0;
+  const topAssets = Object.entries(assetTotals)
+    .map(([asset, qty]) => {
+      const usd = toUsd(asset, qty);
+      totalEstimatedUsd += usd;
+      return {
+        asset,
+        amount: Number(qty.toFixed(4)),
+        usd: Number(usd.toFixed(2)),
+      };
+    })
+    .filter((a) => a.usd >= 0.01 || a.asset === 'USDT')
+    .sort((a, b) => b.usd - a.usd)
+    .slice(0, 6);
+
+  return {
+    connected: true,
+    spot_usdt: Number(spotUsdt.toFixed(2)),
+    funding_usdt: Number(fundingUsdt.toFixed(2)),
+    total_usdt: Number((spotUsdt + fundingUsdt).toFixed(2)),
+    total_estimated_usd: Number(totalEstimatedUsd.toFixed(2)),
+    top_assets: topAssets,
+    recent_deposits_count: Array.isArray(deposits) ? deposits.length : 0,
+  };
 }
 
 function normalizeTxId(raw) {
@@ -1136,6 +1239,36 @@ app.put('/api/admin/payment-settings', optionalAuth, requireAdmin, async (req, r
   }
 });
 
+app.get(
+  '/api/admin/binance-status',
+  optionalAuth,
+  requireAdmin,
+  async (_req, res) => {
+    if (!pool) return res.status(500).json({ error: 'Database not configured' });
+    try {
+      const s = await getPaymentSettingsRow();
+      if (!s.binance_api_key || !s.binance_api_secret) {
+        return res.json({
+          connected: false,
+          configured: false,
+          error: 'Binance API Key & Secret are not configured yet.',
+        });
+      }
+      const summary = await fetchBinanceLiveSummary(
+        s.binance_api_key,
+        s.binance_api_secret
+      );
+      res.json({ configured: true, ...summary });
+    } catch (err) {
+      res.json({
+        configured: true,
+        connected: false,
+        error: err.message || 'Could not connect to Binance API.',
+      });
+    }
+  }
+);
+
 app.post(
   '/api/admin/payment-settings/test-binance',
   optionalAuth,
@@ -1149,15 +1282,14 @@ app.post(
           .status(400)
           .json({ error: 'Save your Binance API Key and Secret first.' });
       }
-      const deposits = await binanceSignedGet(
+      const summary = await fetchBinanceLiveSummary(
         s.binance_api_key,
-        s.binance_api_secret,
-        '/sapi/v1/capital/deposit/hisrec',
-        { limit: 5 }
+        s.binance_api_secret
       );
       res.json({
         ok: true,
-        message: `Binance API Connected! Found ${Array.isArray(deposits) ? deposits.length : 0} recent deposit record(s).`,
+        ...summary,
+        message: `Binance API Connected! Total Estimated Balance: $${summary.total_estimated_usd} (USDT: $${summary.total_usdt})`,
       });
     } catch (err) {
       res.status(400).json({

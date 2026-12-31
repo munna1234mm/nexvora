@@ -24,6 +24,8 @@ import {
   Copy,
   Check,
   Camera,
+  Gift,
+  Power,
 } from 'lucide-react';
 import MethodPromoPreviewModal from './MethodPromoPreviewModal';
 import {
@@ -40,6 +42,11 @@ import {
   fetchAdminTransactions,
   reverifyTransactionApi,
   updateTransactionStatusApi,
+  bulkUpdateUsersPremiumApi,
+  fetchAdminInvitesApi,
+  createAdminInviteApi,
+  toggleAdminInviteApi,
+  deleteAdminInviteApi,
 } from '../lib/api';
 
 const CATEGORIES = [
@@ -120,6 +127,15 @@ export default function AdminPanel({
   });
   const [copiedTx, setCopiedTx] = useState('');
   const [copiedMethodLink, setCopiedMethodLink] = useState('');
+  const [bulkLoading, setBulkLoading] = useState(false);
+
+  // Auto-VIP Invite Links state
+  const [invites, setInvites] = useState([]);
+  const [loadingInvites, setLoadingInvites] = useState(false);
+  const [inviteLabel, setInviteLabel] = useState('');
+  const [inviteMaxUses, setInviteMaxUses] = useState(1);
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const [copiedInviteCode, setCopiedInviteCode] = useState('');
 
   // Payment & Binance API Settings state
   const [payForm, setPayForm] = useState({
@@ -147,6 +163,7 @@ export default function AdminPanel({
     if (activeTab === 'members') loadProfiles();
     if (activeTab === 'transactions') loadTransactions();
     if (activeTab === 'payments') loadPaymentSettings();
+    if (activeTab === 'invites') loadInvites();
   }, [activeTab]);
 
   async function loadProfiles() {
@@ -490,6 +507,102 @@ export default function AdminPanel({
     setTimeout(() => setCopiedMethodLink(''), 2000);
   }
 
+  async function handleBulkPremium(action) {
+    const isPromote = action === 'promote_all_free';
+    const ok = window.confirm(
+      isPromote
+        ? 'Upgrade ALL Free users to VIP Premium?'
+        : 'Downgrade ALL VIP users (except Admin) back to Free?'
+    );
+    if (!ok) return;
+
+    setBulkLoading(true);
+    setMessage({ type: '', text: '' });
+    try {
+      if (isDemoMode) {
+        const updated = profiles.map((p) =>
+          p.role === 'admin' ? p : { ...p, is_premium: isPromote }
+        );
+        setProfiles(updated);
+        onUpdateDemoProfiles?.(updated);
+        setMessage({ type: 'success', text: 'Demo users updated!' });
+      } else {
+        const res = await bulkUpdateUsersPremiumApi(action);
+        setMessage({ type: 'success', text: res.message });
+        await loadProfiles();
+      }
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    } finally {
+      setBulkLoading(false);
+    }
+  }
+
+  async function loadInvites() {
+    if (isDemoMode) return;
+    setLoadingInvites(true);
+    try {
+      const list = await fetchAdminInvitesApi();
+      setInvites(list);
+    } catch (err) {
+      setMessage({ type: 'error', text: 'Failed to load invites: ' + err.message });
+    } finally {
+      setLoadingInvites(false);
+    }
+  }
+
+  async function handleCreateInvite(e) {
+    e.preventDefault();
+    setCreatingInvite(true);
+    setMessage({ type: '', text: '' });
+    try {
+      const created = await createAdminInviteApi({
+        label: inviteLabel.trim() || 'VIP Invite',
+        max_uses: Number(inviteMaxUses),
+      });
+      setInvites((prev) => [created, ...prev]);
+      setInviteLabel('');
+      const url = `${window.location.origin}/invite/${created.code}`;
+      navigator.clipboard?.writeText(url);
+      setCopiedInviteCode(created.code);
+      setTimeout(() => setCopiedInviteCode(''), 2500);
+      setMessage({
+        type: 'success',
+        text: 'Auto-VIP Invite Link created & copied to clipboard!',
+      });
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    } finally {
+      setCreatingInvite(false);
+    }
+  }
+
+  async function handleToggleInvite(id) {
+    try {
+      const updated = await toggleAdminInviteApi(id);
+      setInvites((prev) => prev.map((i) => (i.id === id ? updated : i)));
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    }
+  }
+
+  async function handleDeleteInvite(id) {
+    if (!window.confirm('Delete this VIP invite link?')) return;
+    try {
+      await deleteAdminInviteApi(id);
+      setInvites((prev) => prev.filter((i) => i.id !== id));
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    }
+  }
+
+  function handleCopyInvite(code) {
+    const url = `${window.location.origin}/invite/${code}`;
+    navigator.clipboard?.writeText(url);
+    setCopiedInviteCode(code);
+    setTimeout(() => setCopiedInviteCode(''), 2000);
+  }
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
       {/* Header */}
@@ -560,6 +673,7 @@ export default function AdminPanel({
         {[
           { id: 'methods', label: `Methods (${methods.length})`, icon: FileText },
           { id: 'members', label: `Users (${liveUserCounts.total})`, icon: Users },
+          { id: 'invites', label: 'VIP Invite Links', icon: Gift },
           { id: 'transactions', label: `Transactions (${transactions.length})`, icon: Receipt },
           { id: 'payments', label: 'Payment & Binance API', icon: Wallet },
         ].map((tab) => {
@@ -920,9 +1034,36 @@ export default function AdminPanel({
         </div>
       )}
 
-      {/* TAB 2: USERS (FREE VS PAID VIP FILTER) */}
+      {/* TAB 2: USERS (FREE VS PAID VIP FILTER + BULK ACTIONS) */}
       {activeTab === 'members' && (
         <div className="glass-panel overflow-hidden rounded-2xl shadow-card">
+          {/* Bulk Promote / Demote Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 bg-obsidian-900/60 px-5 py-3.5">
+            <span className="text-xs font-bold text-slate-300">
+              Bulk VIP Controls:
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={bulkLoading || liveUserCounts.free === 0}
+                onClick={() => handleBulkPremium('promote_all_free')}
+                className="gold-btn inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs disabled:opacity-40"
+              >
+                <Crown className="h-3.5 w-3.5" />
+                <span>Make All Free → VIP ({liveUserCounts.free})</span>
+              </button>
+              <button
+                type="button"
+                disabled={bulkLoading}
+                onClick={() => handleBulkPremium('demote_all_vip')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/35 bg-red-500/15 px-3.5 py-2 text-xs font-bold text-red-300 transition hover:bg-red-500/25 disabled:opacity-40"
+              >
+                <UserX className="h-3.5 w-3.5" />
+                <span>Make All VIP → Free</span>
+              </button>
+            </div>
+          </div>
+
           <div className="flex flex-col gap-4 border-b border-white/10 p-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               {[
@@ -1079,6 +1220,159 @@ export default function AdminPanel({
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {/* TAB 2.5: AUTO-VIP INVITE LINKS */}
+      {activeTab === 'invites' && (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleCreateInvite}
+            className="glass-panel rounded-2xl p-5 shadow-card sm:p-6"
+          >
+            <h2 className="flex items-center gap-2 text-lg font-bold text-white">
+              <Gift className="h-5 w-5 text-gold-400" />
+              <span>Generate Auto-VIP Invite Link</span>
+            </h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Anyone who opens this link and logs in with Telegram will automatically receive VIP Lifetime access!
+            </p>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                  Invite Label / Note
+                </label>
+                <input
+                  type="text"
+                  value={inviteLabel}
+                  onChange={(e) => setInviteLabel(e.target.value)}
+                  placeholder="e.g. Manual Payment Buyer / Giveaway Winner"
+                  className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                  Max Uses
+                </label>
+                <select
+                  value={inviteMaxUses}
+                  onChange={(e) => setInviteMaxUses(Number(e.target.value))}
+                  className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white outline-none focus:border-gold-400/60"
+                >
+                  <option value={1}>1 User (Single Use)</option>
+                  <option value={5}>5 Users</option>
+                  <option value={10}>10 Users</option>
+                  <option value={50}>50 Users</option>
+                  <option value={100}>100 Users</option>
+                  <option value={0}>Unlimited Users</option>
+                </select>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={creatingInvite || isDemoMode}
+              className="gold-btn mt-4 inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm shadow-gold disabled:opacity-50"
+            >
+              {creatingInvite ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <PlusCircle className="h-4 w-4" />
+              )}
+              <span>Create & Copy Auto-VIP Invite Link</span>
+            </button>
+          </form>
+
+          <div className="glass-panel overflow-hidden rounded-2xl shadow-card">
+            <div className="border-b border-white/10 p-5">
+              <h3 className="text-base font-bold text-white">
+                Created VIP Invite Links ({invites.length})
+              </h3>
+            </div>
+
+            {loadingInvites ? (
+              <div className="flex items-center justify-center py-12">
+                <Loader2 className="h-6 w-6 animate-spin text-gold-400" />
+              </div>
+            ) : invites.length === 0 ? (
+              <p className="py-12 text-center text-sm text-slate-400">
+                No VIP invite links created yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-white/10">
+                {invites.map((inv) => {
+                  const fullUrl = `${window.location.origin}/invite/${inv.code}`;
+                  const exhausted = inv.max_uses > 0 && inv.used_count >= inv.max_uses;
+                  return (
+                    <div
+                      key={inv.id}
+                      className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-white">{inv.label}</span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                              !inv.is_active || exhausted
+                                ? 'bg-red-500/15 text-red-300'
+                                : 'bg-emerald-500/15 text-emerald-300'
+                            }`}
+                          >
+                            {!inv.is_active
+                              ? 'DISABLED'
+                              : exhausted
+                              ? 'USED UP'
+                              : 'ACTIVE'}
+                          </span>
+                          <span className="rounded bg-white/5 px-2 py-0.5 text-[11px] text-slate-300">
+                            Used: {inv.used_count} /{' '}
+                            {inv.max_uses === 0 ? '∞' : inv.max_uses}
+                          </span>
+                        </div>
+                        <p className="truncate font-mono text-xs text-gold-300">
+                          {fullUrl}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          onClick={() => handleCopyInvite(inv.code)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-gold-400/35 bg-gold-400/15 px-3 py-2 text-xs font-bold text-gold-200 hover:bg-gold-400 hover:text-obsidian-950"
+                        >
+                          {copiedInviteCode === inv.code ? (
+                            <>
+                              <Check className="h-3.5 w-3.5" />
+                              Copied!
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              Copy Link
+                            </>
+                          )}
+                        </button>
+                        <button
+                          onClick={() => handleToggleInvite(inv.id)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-white/10"
+                        >
+                          <Power className="h-3.5 w-3.5" />
+                          {inv.is_active ? 'Disable' : 'Enable'}
+                        </button>
+                        <button
+                          onClick={() => handleDeleteInvite(inv.id)}
+                          className="rounded-xl bg-red-500/10 p-2 text-red-300 hover:bg-red-500/20"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

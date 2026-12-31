@@ -1321,6 +1321,200 @@ app.patch(
   }
 );
 
+// ============================================================
+// Admin Bulk User VIP Control (Promote All Free / Demote All VIP)
+// ============================================================
+app.post(
+  '/api/admin/users/bulk-premium',
+  optionalAuth,
+  requireAdmin,
+  async (req, res) => {
+    if (!pool) return res.status(500).json({ error: 'Database not configured' });
+    const action = req.body?.action;
+    if (!['promote_all_free', 'demote_all_vip'].includes(action)) {
+      return res.status(400).json({ error: 'Invalid bulk action.' });
+    }
+    try {
+      const targetPremium = action === 'promote_all_free';
+      const { rowCount } = await pool.query(
+        `update public.vip_users
+         set is_premium = $1, updated_at = now()
+         where role <> 'admin' and is_premium = $2`,
+        [targetPremium, !targetPremium]
+      );
+      res.json({
+        ok: true,
+        updatedCount: rowCount,
+        message: targetPremium
+          ? `Successfully upgraded ${rowCount} Free user(s) to VIP!`
+          : `Successfully downgraded ${rowCount} VIP user(s) to Free!`,
+      });
+    } catch (err) {
+      console.error('POST /api/admin/users/bulk-premium error:', err);
+      res.status(500).json({ error: 'Bulk update failed.' });
+    }
+  }
+);
+
+// ============================================================
+// Auto-VIP Invite Links (Public Check, Member Redeem, Admin CRUD)
+// ============================================================
+app.get('/api/invites/:code/check', async (req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Database not configured' });
+  try {
+    const { rows } = await pool.query(
+      `select code, label, max_uses, used_count, is_active
+       from public.vip_invite_links
+       where code = $1`,
+      [req.params.code]
+    );
+    const inv = rows[0];
+    if (!inv || !inv.is_active) {
+      return res.json({ valid: false, reason: 'This VIP invite link is invalid or disabled.' });
+    }
+    if (inv.max_uses > 0 && inv.used_count >= inv.max_uses) {
+      return res.json({ valid: false, reason: 'This VIP invite link has reached its usage limit.' });
+    }
+    res.json({ valid: true, label: inv.label || 'Exclusive VIP Access' });
+  } catch (err) {
+    res.status(500).json({ valid: false, reason: 'Failed to check invite link.' });
+  }
+});
+
+app.post('/api/invites/:code/redeem', optionalAuth, async (req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Database not configured' });
+  if (!req.user) {
+    return res.status(401).json({ error: 'Please login with Telegram first.' });
+  }
+  try {
+    const { rows } = await pool.query(
+      `select * from public.vip_invite_links where code = $1`,
+      [req.params.code]
+    );
+    const inv = rows[0];
+    if (!inv || !inv.is_active) {
+      return res.status(400).json({ error: 'This VIP invite link is invalid or disabled.' });
+    }
+
+    // Check if this user already redeemed this invite
+    const alreadyRes = await pool.query(
+      `select id from public.vip_invite_redemptions where invite_id = $1 and user_id = $2`,
+      [inv.id, req.user.id]
+    );
+    if (alreadyRes.rows[0]) {
+      const uRes = await pool.query('select * from public.vip_users where id = $1', [req.user.id]);
+      return res.json({
+        ok: true,
+        alreadyRedeemed: true,
+        user: formatUser(uRes.rows[0]),
+        message: 'Your VIP Lifetime access is already active!',
+      });
+    }
+
+    if (inv.max_uses > 0 && inv.used_count >= inv.max_uses) {
+      return res.status(400).json({ error: 'This VIP invite link has already been used up.' });
+    }
+
+    await pool.query(
+      `insert into public.vip_invite_redemptions (invite_id, user_id) values ($1, $2)`,
+      [inv.id, req.user.id]
+    );
+    await pool.query(
+      `update public.vip_invite_links set used_count = used_count + 1 where id = $1`,
+      [inv.id]
+    );
+
+    const uRes = await pool.query(
+      `update public.vip_users set is_premium = true, updated_at = now() where id = $1 returning *`,
+      [req.user.id]
+    );
+    const upgraded = formatUser(uRes.rows[0]);
+
+    if (upgraded) {
+      await sendTelegramMessage(
+        upgraded.telegram_id,
+        `${TG_EMOJI.party} <b>VIP INVITE ACTIVATED!</b> ${TG_EMOJI.crown}\n\n` +
+          `${TG_EMOJI.diamond} Congratulations <b>${upgraded.full_name}</b>! Your <b>Nexvora VIP Lifetime Membership</b> has been automatically unlocked via VIP Invite Link! ${TG_EMOJI.check}\n\n` +
+          `${TG_EMOJI.rocket} Enjoy full unlimited access to all VIP methods & HD videos!`
+      );
+    }
+
+    res.json({
+      ok: true,
+      user: upgraded,
+      message: 'VIP Lifetime Membership automatically activated via Invite Link!',
+    });
+  } catch (err) {
+    console.error('POST /api/invites/:code/redeem error:', err);
+    res.status(500).json({ error: 'Failed to redeem VIP invite link.' });
+  }
+});
+
+app.get('/api/admin/invites', optionalAuth, requireAdmin, async (_req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Database not configured' });
+  try {
+    const { rows } = await pool.query(
+      `select * from public.vip_invite_links order by created_at desc`
+    );
+    res.json({ invites: rows });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load invite links.' });
+  }
+});
+
+app.post('/api/admin/invites', optionalAuth, requireAdmin, async (req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Database not configured' });
+  try {
+    const label = String(req.body?.label || '').trim() || 'VIP Invite';
+    const maxUses = Math.max(0, parseInt(req.body?.max_uses ?? 1, 10) || 0);
+    const code = 'vip-' + crypto.randomBytes(6).toString('hex');
+    const { rows } = await pool.query(
+      `insert into public.vip_invite_links (code, label, max_uses, created_by)
+       values ($1, $2, $3, $4)
+       returning *`,
+      [code, label, maxUses, req.user.id]
+    );
+    res.json({ invite: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to create invite link.' });
+  }
+});
+
+app.patch(
+  '/api/admin/invites/:id/toggle',
+  optionalAuth,
+  requireAdmin,
+  async (req, res) => {
+    if (!pool) return res.status(500).json({ error: 'Database not configured' });
+    try {
+      const { rows } = await pool.query(
+        `update public.vip_invite_links set is_active = not is_active where id = $1 returning *`,
+        [req.params.id]
+      );
+      res.json({ invite: rows[0] });
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to toggle invite link.' });
+    }
+  }
+);
+
+app.delete(
+  '/api/admin/invites/:id',
+  optionalAuth,
+  requireAdmin,
+  async (req, res) => {
+    if (!pool) return res.status(500).json({ error: 'Database not configured' });
+    try {
+      await pool.query(`delete from public.vip_invite_links where id = $1`, [
+        req.params.id,
+      ]);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to delete invite link.' });
+    }
+  }
+);
+
 function escapeHtmlAttr(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')

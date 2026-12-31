@@ -169,3 +169,50 @@ export async function updateTransactionStatusApi(txId, status) {
     }
   );
 }
+
+// ============================================================
+// Bulk User VIP Control & Auto-VIP Invite Links API
+// ============================================================
+export async function bulkUpdateUsersPremiumApi(action) {
+  return apiFetch('/api/admin/users/bulk-premium', {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  });
+}
+
+export async function checkInviteLinkApi(code) {
+  return apiFetch(`/api/invites/${encodeURIComponent(code)}/check`);
+}
+
+export async function redeemInviteLinkApi(code) {
+  return apiFetch(`/api/invites/${encodeURIComponent(code)}/redeem`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchAdminInvitesApi() {
+  const data = await apiFetch('/api/admin/invites');
+  return data.invites || [];
+}
+
+export async function createAdminInviteApi({ label, max_uses }) {
+  const data = await apiFetch('/api/admin/invites', {
+    method: 'POST',
+    body: JSON.stringify({ label, max_uses }),
+  });
+  return data.invite;
+}
+
+export async function toggleAdminInviteApi(id) {
+  const data = await apiFetch(
+    `/api/admin/invites/${encodeURIComponent(id)}/toggle`,
+    { method: 'PATCH' }
+  );
+  return data.invite;
+}
+
+export async function deleteAdminInviteApi(id) {
+  return apiFetch(`/api/admin/invites/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}

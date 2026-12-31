@@ -7,6 +7,8 @@ import {
   fetchMethodPreview,
   setAuthToken,
   checkTelegramLoginStatus,
+  checkInviteLinkApi,
+  redeemInviteLinkApi,
 } from './lib/api';
 import {
   loadDemoMethods,
@@ -47,6 +49,7 @@ export default function App() {
   const [loadingMethods, setLoadingMethods] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState(null);
   const [sharedTeaserMethod, setSharedTeaserMethod] = useState(null);
+  const [inviteBanner, setInviteBanner] = useState(null); // { type: 'success' | 'info' | 'error', text: string }
   const [loadingDetail, setLoadingDetail] = useState(false);
 
   useEffect(() => {
@@ -117,6 +120,60 @@ export default function App() {
         if (mounted) {
           setUser(me);
           setMethods(list);
+
+          // Check for /invite/:code or pending saved invite code
+          const inviteMatch = window.location.pathname.match(/^\/invite\/([^/]+)$/);
+          const urlInviteCode = inviteMatch ? decodeURIComponent(inviteMatch[1]) : null;
+          let savedInviteCode = null;
+          try {
+            if (urlInviteCode) {
+              localStorage.setItem('nexvora_pending_invite_code', urlInviteCode);
+              savedInviteCode = urlInviteCode;
+            } else {
+              savedInviteCode = localStorage.getItem('nexvora_pending_invite_code');
+            }
+          } catch {}
+
+          if (savedInviteCode) {
+            if (me) {
+              const redeemed = await redeemInviteLinkApi(savedInviteCode).catch((err) => ({
+                error: err.message,
+              }));
+              try {
+                localStorage.removeItem('nexvora_pending_invite_code');
+              } catch {}
+              if (urlInviteCode) window.history.replaceState({}, '', '/');
+              if (redeemed?.ok && redeemed.user && mounted) {
+                setUser(redeemed.user);
+                setInviteBanner({
+                  type: 'success',
+                  text: redeemed.message || 'VIP Lifetime Membership automatically activated!',
+                });
+                const refreshed = await fetchMethods().catch(() => list);
+                if (mounted) setMethods(refreshed);
+              } else if (redeemed?.error && mounted) {
+                setInviteBanner({ type: 'error', text: redeemed.error });
+              }
+            } else if (urlInviteCode) {
+              const check = await checkInviteLinkApi(urlInviteCode).catch(() => null);
+              if (check?.valid && mounted) {
+                setInviteBanner({
+                  type: 'info',
+                  text: `🎁 VIP Invite Unlocked (${check.label})! Login with Telegram now to automatically activate Lifetime VIP.`,
+                });
+                setAuthModalOpen(true);
+              } else if (mounted) {
+                try {
+                  localStorage.removeItem('nexvora_pending_invite_code');
+                } catch {}
+                setInviteBanner({
+                  type: 'error',
+                  text: check?.reason || 'This VIP invite link is invalid or expired.',
+                });
+              }
+            }
+          }
+
           const methodMatch = window.location.pathname.match(/^\/method\/([^/]+)$/);
           if (methodMatch) {
             const targetId = decodeURIComponent(methodMatch[1]);
@@ -317,6 +374,27 @@ export default function App() {
       />
 
       <main className="flex-1">
+        {inviteBanner && (
+          <div className="mx-auto max-w-5xl px-4 pt-5 sm:px-6">
+            <div
+              className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold ${
+                inviteBanner.type === 'success'
+                  ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                  : inviteBanner.type === 'error'
+                  ? 'border-red-500/40 bg-red-500/15 text-red-200'
+                  : 'border-gold-400/45 bg-gold-400/15 text-gold-200 shadow-gold'
+              }`}
+            >
+              <span>{inviteBanner.text}</span>
+              <button
+                onClick={() => setInviteBanner(null)}
+                className="rounded-lg px-2 py-0.5 text-xs opacity-75 hover:opacity-100"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
         {activeView === 'admin' && isAdmin ? (
           <AdminPanel
             methods={methods}
@@ -399,14 +477,38 @@ export default function App() {
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onSuccess={async (loggedInUser) => {
-          setUser(loggedInUser);
-          if (loggedInUser?.role === 'admin' && !sharedTeaserMethod) {
+          let activeUser = loggedInUser;
+          // Auto-redeem pending VIP Invite Link immediately after Telegram login!
+          try {
+            const pendingInvite = localStorage.getItem('nexvora_pending_invite_code');
+            if (pendingInvite) {
+              const redeemed = await redeemInviteLinkApi(pendingInvite).catch((err) => ({
+                error: err.message,
+              }));
+              localStorage.removeItem('nexvora_pending_invite_code');
+              if (window.location.pathname.startsWith('/invite/')) {
+                window.history.replaceState({}, '', '/');
+              }
+              if (redeemed?.ok && redeemed.user) {
+                activeUser = redeemed.user;
+                setInviteBanner({
+                  type: 'success',
+                  text: redeemed.message || 'VIP Lifetime Membership automatically activated!',
+                });
+              } else if (redeemed?.error) {
+                setInviteBanner({ type: 'error', text: redeemed.error });
+              }
+            }
+          } catch {}
+
+          setUser(activeUser);
+          if (activeUser?.role === 'admin' && !sharedTeaserMethod) {
             setActiveView('admin');
           } else if (
             sharedTeaserMethod &&
             (sharedTeaserMethod.access_tier === 'free' ||
-              loggedInUser?.is_premium ||
-              loggedInUser?.role === 'admin')
+              activeUser?.is_premium ||
+              activeUser?.role === 'admin')
           ) {
             const full = await fetchMethodById(sharedTeaserMethod.id).catch(() => null);
             if (full) {

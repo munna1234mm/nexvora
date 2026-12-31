@@ -22,8 +22,17 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
   const [session, setSession] = useState(null); // { code, botUsername, telegramUrl }
   const [error, setError] = useState('');
   const [copiedCmd, setCopiedCmd] = useState(false);
+
   const pollRef = useRef(null);
   const codeRef = useRef(null);
+  const initializedRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  const onSuccessRef = useRef(onSuccess);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    onSuccessRef.current = onSuccess;
+  }, [onClose, onSuccess]);
 
   const stopPolling = useCallback(() => {
     if (pollRef.current) {
@@ -39,14 +48,15 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
       const statusRes = await checkTelegramLoginStatus(code);
       if (statusRes.status === 'approved' && statusRes.token) {
         stopPolling();
+        codeRef.current = null;
         try {
           localStorage.removeItem(PENDING_LOGIN_KEY);
         } catch {}
         setAuthToken(statusRes.token);
         setStep('success');
         setTimeout(() => {
-          onSuccess?.(statusRes.user);
-          onClose();
+          onSuccessRef.current?.(statusRes.user);
+          onCloseRef.current?.();
         }, 650);
       } else if (statusRes.status === 'expired') {
         stopPolling();
@@ -55,13 +65,14 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
         } catch {}
         setSession(null);
         codeRef.current = null;
+        initializedRef.current = false;
         setStep('ready');
         setError('Login session expired. Please tap Login with Telegram again.');
       }
     } catch {
       // retry silently
     }
-  }, [onClose, onSuccess, stopPolling]);
+  }, [stopPolling]);
 
   const prepareSession = useCallback(async () => {
     setError('');
@@ -75,26 +86,34 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
         localStorage.setItem(PENDING_LOGIN_KEY, data.code);
       } catch {}
       setStep('ready');
-
       pollRef.current = setInterval(checkStatusOnce, 2000);
     } catch (err) {
+      initializedRef.current = false;
       setStep('ready');
       setError(err.message || 'Failed to prepare Telegram login.');
     }
   }, [checkStatusOnce, stopPolling]);
 
+  // Run prepareSession STRICTLY ONCE when modal opens (never reset on parent re-renders!)
   useEffect(() => {
     if (isOpen) {
-      prepareSession();
+      if (!initializedRef.current) {
+        initializedRef.current = true;
+        prepareSession();
+      }
     } else {
+      initializedRef.current = false;
       stopPolling();
       setSession(null);
       codeRef.current = null;
       setError('');
     }
-    return () => stopPolling();
   }, [isOpen, prepareSession, stopPolling]);
 
+  // Cleanup interval on unmount
+  useEffect(() => () => stopPolling(), [stopPolling]);
+
+  // Immediately re-check login status when returning from Telegram app
   useEffect(() => {
     if (!isOpen) return;
     const handleReturn = () => {
@@ -170,7 +189,6 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
               </p>
             </div>
 
-            {/* Direct Universal HTTPS t.me Link (works in Telegram In-App Browser, Android, iOS & Desktop) */}
             <a
               href={session.telegramUrl}
               target="_blank"
@@ -221,7 +239,6 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
                 <span>Preparing Telegram Login...</span>
               </button>
             ) : (
-              /* Direct native <a> tag with ZERO e.preventDefault() so Telegram In-App Browser & Mobile OS ALWAYS open the bot! */
               <a
                 href={session.telegramUrl}
                 target="_blank"

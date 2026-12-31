@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
@@ -519,6 +520,29 @@ app.get('/api/methods', optionalAuth, async (req, res) => {
   } catch (err) {
     console.error('GET /api/methods error:', err);
     res.status(500).json({ error: 'Failed to load methods.' });
+  }
+});
+
+// Public teaser preview for shareable /method/:id links (NEVER leaks secret content/video)
+app.get('/api/methods/:id/preview', async (req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Database not configured' });
+  try {
+    const { rows } = await pool.query(
+      `select id, title, category, summary,
+              coalesce(access_tier, 'vip') as access_tier,
+              (video_url is not null and video_url <> '') as has_video,
+              is_published, created_at
+       from public.methods
+       where id = $1 and is_published = true`,
+      [req.params.id]
+    );
+    if (!rows[0]) {
+      return res.status(404).json({ error: 'Method not found.' });
+    }
+    res.json({ method: rows[0] });
+  } catch (err) {
+    console.error('GET /api/methods/:id/preview error:', err);
+    res.status(404).json({ error: 'Method not found.' });
   }
 });
 
@@ -1292,8 +1316,52 @@ app.patch(
   }
 );
 
-// Serve built React Frontend (SPA)
+function escapeHtmlAttr(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+// Serve built React Frontend (SPA) with dynamic Telegram OpenGraph tags for /method/:id
 app.use(express.static(distDir));
+app.get('/method/:id', async (req, res) => {
+  const indexPath = path.join(distDir, 'index.html');
+  try {
+    let html = fs.readFileSync(indexPath, 'utf8');
+    if (pool) {
+      const { rows } = await pool.query(
+        `select title, summary, coalesce(access_tier, 'vip') as access_tier
+         from public.methods where id = $1 and is_published = true`,
+        [req.params.id]
+      );
+      if (rows[0]) {
+        const m = rows[0];
+        const ogTitle = escapeHtmlAttr(`${m.title} — Nexvora VIP`);
+        const ogDesc = escapeHtmlAttr(
+          m.summary ||
+            (m.access_tier === 'free'
+              ? 'Free Plan Method available now on Nexvora VIP!'
+              : 'Exclusive VIP Method + HD Video Walkthrough on Nexvora VIP — Unlock Lifetime Access for only $20!')
+        );
+        const ogTags = `
+    <meta property="og:title" content="${ogTitle}" />
+    <meta property="og:description" content="${ogDesc}" />
+    <meta property="og:image" content="/nexvora-logo.jpg" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />`;
+        html = html.replace(
+          /<title>.*?<\/title>/,
+          `<title>${ogTitle}</title>${ogTags}`
+        );
+      }
+    }
+    res.send(html);
+  } catch {
+    res.sendFile(indexPath);
+  }
+});
 app.get('*', (_req, res) => {
   res.sendFile(path.join(distDir, 'index.html'));
 });

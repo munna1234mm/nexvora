@@ -4,6 +4,7 @@ import {
   fetchCurrentUser,
   fetchMethods,
   fetchMethodById,
+  fetchMethodPreview,
   setAuthToken,
   checkTelegramLoginStatus,
 } from './lib/api';
@@ -16,6 +17,7 @@ import { TRANSLATIONS, getSavedLang, saveLang } from './lib/i18n';
 import Navbar from './components/Navbar';
 import MethodList from './components/MethodList';
 import MethodDetail from './components/MethodDetail';
+import MethodShareLanding from './components/MethodShareLanding';
 import AdminPanel from './components/AdminPanel';
 import PricingPage from './components/PricingPage';
 import AuthModal, { PENDING_LOGIN_KEY } from './components/AuthModal';
@@ -44,6 +46,7 @@ export default function App() {
   const [methods, setMethods] = useState([]);
   const [loadingMethods, setLoadingMethods] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState(null);
+  const [sharedTeaserMethod, setSharedTeaserMethod] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
   useEffect(() => {
@@ -114,7 +117,24 @@ export default function App() {
         if (mounted) {
           setUser(me);
           setMethods(list);
-          if (me?.role === 'admin' && window.location.pathname === '/admin') {
+          const methodMatch = window.location.pathname.match(/^\/method\/([^/]+)$/);
+          if (methodMatch) {
+            const targetId = decodeURIComponent(methodMatch[1]);
+            const canReadVip = Boolean(me?.is_premium || me?.role === 'admin');
+            const preview = await fetchMethodPreview(targetId).catch(() => null);
+            if (preview && mounted) {
+              if (preview.access_tier === 'free' || canReadVip) {
+                const full = await fetchMethodById(targetId).catch(() => null);
+                if (full && mounted) {
+                  setSelectedMethod(full);
+                  setActiveView('detail');
+                }
+              } else {
+                setSharedTeaserMethod(preview);
+                setActiveView('teaser');
+              }
+            }
+          } else if (me?.role === 'admin' && window.location.pathname === '/admin') {
             setActiveView('admin');
           }
         }
@@ -188,6 +208,15 @@ export default function App() {
     return { freeMethodCount: free, vipMethodCount: vip };
   }, [methods]);
 
+  function navigateHome() {
+    setActiveView('vault');
+    setSharedTeaserMethod(null);
+    if (window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   async function handleSelectMethod(methodSummary) {
     const isFreeMethod = methodSummary.access_tier === 'free';
     if (!isFreeMethod && !isPremium) {
@@ -196,6 +225,9 @@ export default function App() {
     }
 
     setActiveView('detail');
+    if (window.location.pathname !== `/method/${methodSummary.id}`) {
+      window.history.pushState({}, '', `/method/${methodSummary.id}`);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
     if (isDemoMode) {
@@ -296,11 +328,24 @@ export default function App() {
             onGoToVault={() => setActiveView('vault')}
             t={t}
           />
+        ) : activeView === 'teaser' && sharedTeaserMethod ? (
+          <MethodShareLanding
+            method={sharedTeaserMethod}
+            user={user}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onOpenBuyNow={() => setBuyNowModalOpen(true)}
+            onOpenPricing={() => {
+              setActiveView('pricing');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onBackToVault={navigateHome}
+            t={t}
+          />
         ) : canViewSelectedDetail ? (
           <MethodDetail
             method={selectedMethod}
             loading={loadingDetail}
-            onBack={() => setActiveView('vault')}
+            onBack={navigateHome}
             t={t}
           />
         ) : (
@@ -343,12 +388,22 @@ export default function App() {
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        onSuccess={(loggedInUser) => {
+        onSuccess={async (loggedInUser) => {
           setUser(loggedInUser);
-          if (loggedInUser?.role === 'admin') {
+          if (loggedInUser?.role === 'admin' && !sharedTeaserMethod) {
             setActiveView('admin');
+          } else if (
+            sharedTeaserMethod &&
+            (loggedInUser?.is_premium || loggedInUser?.role === 'admin')
+          ) {
+            const full = await fetchMethodById(sharedTeaserMethod.id).catch(() => null);
+            if (full) {
+              setSelectedMethod(full);
+              setSharedTeaserMethod(null);
+              setActiveView('detail');
+            }
           }
-          loadMethods(false);
+          loadMethods(false, true);
         }}
         t={t}
       />
@@ -369,9 +424,17 @@ export default function App() {
         isOpen={buyNowModalOpen}
         onClose={() => setBuyNowModalOpen(false)}
         isDemoMode={isDemoMode}
-        onUpgraded={(upgradedUser) => {
+        onUpgraded={async (upgradedUser) => {
           if (upgradedUser) setUser(upgradedUser);
-          loadMethods(false);
+          if (sharedTeaserMethod) {
+            const full = await fetchMethodById(sharedTeaserMethod.id).catch(() => null);
+            if (full) {
+              setSelectedMethod(full);
+              setSharedTeaserMethod(null);
+              setActiveView('detail');
+            }
+          }
+          loadMethods(false, true);
         }}
       />
     </div>

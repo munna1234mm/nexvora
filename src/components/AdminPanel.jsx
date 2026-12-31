@@ -119,6 +119,7 @@ export default function AdminPanel({
     pending_tx_count: 0,
   });
   const [copiedTx, setCopiedTx] = useState('');
+  const [copiedMethodLink, setCopiedMethodLink] = useState('');
 
   // Payment & Binance API Settings state
   const [payForm, setPayForm] = useState({
@@ -480,6 +481,13 @@ export default function AdminPanel({
     navigator.clipboard?.writeText(txid);
     setCopiedTx(txid);
     setTimeout(() => setCopiedTx(''), 1800);
+  }
+
+  function handleCopyMethodLink(methodId) {
+    const shareUrl = `${window.location.origin}/method/${methodId}`;
+    navigator.clipboard?.writeText(shareUrl);
+    setCopiedMethodLink(methodId);
+    setTimeout(() => setCopiedMethodLink(''), 2000);
   }
 
   return (
@@ -858,6 +866,22 @@ export default function AdminPanel({
                         {m.title}
                       </h3>
                       <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                          onClick={() => handleCopyMethodLink(m.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500 hover:text-obsidian-950"
+                        >
+                          {copiedMethodLink === m.id ? (
+                            <>
+                              <Check className="h-3.5 w-3.5" />
+                              Link Copied!
+                            </>
+                          ) : (
+                            <>
+                              <LinkIcon className="h-3.5 w-3.5" />
+                              Copy Link
+                            </>
+                          )}
+                        </button>
                         <button
                           onClick={() => setPromoPreviewMethod(m)}
                           className="inline-flex items-center gap-1 rounded-lg border border-gold-400/35 bg-gold-400/15 px-2.5 py-1.5 text-xs font-bold text-gold-200 hover:bg-gold-400 hover:text-obsidian-950"

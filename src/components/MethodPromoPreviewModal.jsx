@@ -22,6 +22,9 @@ export default function MethodPromoPreviewModal({ method, onClose }) {
   const hasVideo = Boolean(method.has_video || method.video_url);
 
   function handleCopyTelegramPost() {
+    const shareLink = method.id
+      ? `${window.location.origin}/method/${method.id}`
+      : window.location.origin;
     const caption =
       `🔥 NEW ${isFree ? 'FREE' : 'VIP'} METHOD DROPPED ON NEXVORA VIP! 👑\n\n` +
       `📌 ${method.title}\n` +
@@ -31,7 +34,7 @@ export default function MethodPromoPreviewModal({ method, onClose }) {
       (isFree
         ? `🎁 Available Now on our Free Plan!\n`
         : `💎 Unlock Full Access + Lifetime VIP for Only $20 (50% OFF — Limited Deal!)\n`) +
-      `\n🚀 Login with Telegram now on Nexvora VIP!`;
+      `\n🔗 Open Method Here:\n${shareLink}`;
 
     navigator.clipboard?.writeText(caption);
     setCopiedCaption(true);

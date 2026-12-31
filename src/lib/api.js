@@ -65,6 +65,11 @@ export async function fetchMethodById(id) {
   return data.method;
 }
 
+export async function fetchMethodPreview(id) {
+  const data = await apiFetch(`/api/methods/${encodeURIComponent(id)}/preview`);
+  return data.method;
+}
+
 export async function uploadVideoFile(file) {
   const formData = new FormData();
   formData.append('video', file);

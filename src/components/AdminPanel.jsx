@@ -34,7 +34,8 @@ import {
   Flame,
 } from 'lucide-react';
 import MethodPromoPreviewModal from './MethodPromoPreviewModal';
-import { BnbLogo, TronLogo, EthLogo, UsdtLogo } from './CryptoIcons';
+import TransactionPromoModal from './TransactionPromoModal';
+import { BnbLogo, TronLogo, EthLogo, UsdtLogo, NetworkIcon } from './CryptoIcons';
 import {
   createMethodApi,
   updateMethodApi,
@@ -138,6 +139,7 @@ export default function AdminPanel({
   const [uploadStatus, setUploadStatus] = useState('');
   const [message, setMessage] = useState({ type: '', text: '' });
   const [promoPreviewMethod, setPromoPreviewMethod] = useState(null);
+  const [promoTx, setPromoTx] = useState(null);
 
   // Members
   const [profiles, setProfiles] = useState(demoProfiles || []);
@@ -173,6 +175,8 @@ export default function AdminPanel({
     total_usdt: 0,
     spot_usdt: 0,
     funding_usdt: 0,
+    earn_usdt: 0,
+    wallet_breakdown: [],
     top_assets: [],
     error: '',
   });
@@ -250,6 +254,8 @@ export default function AdminPanel({
         total_usdt: data.total_usdt || 0,
         spot_usdt: data.spot_usdt || 0,
         funding_usdt: data.funding_usdt || 0,
+        earn_usdt: data.earn_usdt || 0,
+        wallet_breakdown: data.wallet_breakdown || [],
         top_assets: data.top_assets || [],
         error: data.error || '',
       });
@@ -1053,6 +1059,23 @@ export default function AdminPanel({
                         </p>
                       </div>
                     </div>
+
+                    {binanceStatus.wallet_breakdown?.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          Wallets:
+                        </span>
+                        {binanceStatus.wallet_breakdown.map((w) => (
+                          <span
+                            key={w.wallet}
+                            className="rounded-lg border border-[#F3BA2F]/25 bg-obsidian-950/80 px-2.5 py-1 font-mono text-xs text-slate-200"
+                          >
+                            <b className="text-white">{w.wallet}:</b>{' '}
+                            <span className="text-[#F3BA2F]">${w.usd}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
                     {binanceStatus.top_assets?.length > 0 && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -2044,83 +2067,106 @@ export default function AdminPanel({
                       key={tx.id}
                       className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
                     >
-                      <div className="min-w-0 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                              tx.status === 'verified'
-                                ? 'border border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
-                                : tx.status === 'rejected'
-                                ? 'border border-red-400/40 bg-red-500/15 text-red-300'
-                                : 'border border-amber-400/40 bg-amber-500/15 text-amber-300'
-                            }`}
-                          >
-                            {tx.status === 'verified'
-                              ? tx.verification_method === 'binance_auto'
-                                ? 'AUTO-VERIFIED (BINANCE)'
-                                : 'APPROVED'
-                              : tx.status.toUpperCase()}
-                          </span>
-                          <span className="rounded bg-gold-400/15 px-2 py-0.5 text-[11px] font-bold text-gold-300">
-                            ${tx.amount} {tx.coin} ({tx.network})
-                          </span>
-                          <span className="text-xs font-semibold text-white">
-                            {tx.full_name}
-                            {tx.telegram_username
-                              ? ` (@${tx.telegram_username})`
-                              : ''}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2 text-xs text-slate-400">
-                          <span className="truncate font-mono text-[11px] text-slate-300">
-                            TxID: {tx.txid}
-                          </span>
-                          <button
-                            onClick={() => handleCopyTx(tx.txid)}
-                            className="shrink-0 rounded bg-white/5 p-1 text-slate-400 hover:text-white"
-                          >
-                            {copiedTx === tx.txid ? (
-                              <Check className="h-3 w-3 text-emerald-400" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
+                      <div className="flex min-w-0 items-start gap-3">
+                        <MemberAvatar member={tx} />
+                        <div className="min-w-0 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-white">
+                              {tx.full_name}
+                            </span>
+                            {tx.telegram_username && (
+                              <span className="font-mono text-xs text-gold-300">
+                                @{tx.telegram_username}
+                              </span>
                             )}
-                          </button>
-                        </div>
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                tx.status === 'verified'
+                                  ? 'border border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                                  : tx.status === 'rejected'
+                                  ? 'border border-red-400/40 bg-red-500/15 text-red-300'
+                                  : 'border border-amber-400/40 bg-amber-500/15 text-amber-300'
+                              }`}
+                            >
+                              {tx.status === 'verified'
+                                ? tx.verification_method === 'binance_auto'
+                                  ? 'AUTO-VERIFIED'
+                                  : 'APPROVED'
+                                : tx.status.toUpperCase()}
+                            </span>
+                          </div>
 
-                        {tx.binance_note && (
-                          <p className="text-[11px] text-slate-400">
-                            {tx.binance_note}
-                          </p>
-                        )}
-                        <p className="text-[10px] text-slate-500">
-                          {new Date(tx.created_at).toLocaleString()}
-                        </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-0.5 text-xs font-extrabold text-emerald-300">
+                              <UsdtLogo className="h-3.5 w-3.5" />
+                              ${tx.amount} {tx.coin}
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-white/5 px-2 py-0.5 text-[11px] font-bold text-slate-200">
+                              <NetworkIcon network={tx.network} className="h-3.5 w-3.5" />
+                              {tx.network}
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              {new Date(tx.created_at).toLocaleString()}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2 text-xs text-slate-400">
+                            <span className="truncate font-mono text-[11px] text-slate-300">
+                              TxID: {tx.txid}
+                            </span>
+                            <button
+                              onClick={() => handleCopyTx(tx.txid)}
+                              className="shrink-0 rounded bg-white/5 p-1 text-slate-400 hover:text-white"
+                            >
+                              {copiedTx === tx.txid ? (
+                                <Check className="h-3 w-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                            </button>
+                          </div>
+
+                          {tx.binance_note && (
+                            <p className="text-[11px] text-slate-400">
+                              {tx.binance_note}
+                            </p>
+                          )}
+                        </div>
                       </div>
 
-                      {tx.status === 'pending' && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            onClick={() => handleReverifyTx(tx.id)}
-                            className="inline-flex items-center gap-1 rounded-xl border border-gold-400/40 bg-gold-400/10 px-3 py-2 text-xs font-bold text-gold-300 hover:bg-gold-400/20"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                            Re-Verify Binance
-                          </button>
-                          <button
-                            onClick={() => handleManualTxStatus(tx.id, 'verified')}
-                            className="rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30"
-                          >
-                            Approve VIP
-                          </button>
-                          <button
-                            onClick={() => handleManualTxStatus(tx.id, 'rejected')}
-                            className="rounded-xl bg-red-500/15 px-3 py-2 text-xs font-bold text-red-300 hover:bg-red-500/25"
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          onClick={() => setPromoTx(tx)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-gold-400/40 bg-gold-400/15 px-3 py-2 text-xs font-bold text-gold-200 transition hover:bg-gold-400 hover:text-obsidian-950"
+                        >
+                          <Camera className="h-3.5 w-3.5" />
+                          <span>Share Proof</span>
+                        </button>
+
+                        {tx.status === 'pending' && (
+                          <>
+                            <button
+                              onClick={() => handleReverifyTx(tx.id)}
+                              className="inline-flex items-center gap-1 rounded-xl border border-gold-400/40 bg-gold-400/10 px-3 py-2 text-xs font-bold text-gold-300 hover:bg-gold-400/20"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              Re-Verify
+                            </button>
+                            <button
+                              onClick={() => handleManualTxStatus(tx.id, 'verified')}
+                              className="rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30"
+                            >
+                              Approve VIP
+                            </button>
+                            <button
+                              onClick={() => handleManualTxStatus(tx.id, 'rejected')}
+                              className="rounded-xl bg-red-500/15 px-3 py-2 text-xs font-bold text-red-300 hover:bg-red-500/25"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2359,6 +2405,11 @@ export default function AdminPanel({
       <MethodPromoPreviewModal
         method={promoPreviewMethod}
         onClose={() => setPromoPreviewMethod(null)}
+      />
+
+      <TransactionPromoModal
+        transaction={promoTx}
+        onClose={() => setPromoTx(null)}
       />
     </div>
   );

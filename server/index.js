@@ -943,20 +943,30 @@ async function fetchBinanceLiveSummary(apiKey, apiSecret) {
     { limit: 5 }
   );
 
-  // 2. Fetch Spot Account Balances + Funding Wallet Balances + Live Prices
-  const [spotRes, fundingRes, pricesRes] = await Promise.all([
-    binanceSignedGet(apiKey, apiSecret, '/api/v3/account').catch(() => null),
-    binanceSignedRequest(
-      apiKey,
-      apiSecret,
-      '/sapi/v1/asset/get-funding-asset',
-      {},
-      'POST'
-    ).catch(() => []),
-    fetch('https://api.binance.com/api/v3/ticker/price')
-      .then((r) => r.json())
-      .catch(() => []),
-  ]);
+  // 2. Fetch ALL Binance Wallets via official /sapi/v1/asset/wallet/balance + Spot + Funding + Earn + Prices
+  const [walletBalancesRes, spotRes, fundingRes, earnRes, pricesRes] =
+    await Promise.all([
+      binanceSignedGet(apiKey, apiSecret, '/sapi/v1/asset/wallet/balance', {
+        quoteAsset: 'USDT',
+      }).catch(() => []),
+      binanceSignedGet(apiKey, apiSecret, '/api/v3/account').catch(() => null),
+      binanceSignedRequest(
+        apiKey,
+        apiSecret,
+        '/sapi/v1/asset/get-funding-asset',
+        { needBtcValuation: 'true' },
+        'POST'
+      ).catch(() => []),
+      binanceSignedGet(
+        apiKey,
+        apiSecret,
+        '/sapi/v1/simple-earn/flexible/position',
+        { size: 50 }
+      ).catch(() => null),
+      fetch('https://api.binance.com/api/v3/ticker/price')
+        .then((r) => r.json())
+        .catch(() => []),
+    ]);
 
   const priceMap = {};
   if (Array.isArray(pricesRes)) {
@@ -971,11 +981,15 @@ async function fetchBinanceLiveSummary(apiKey, apiSecret) {
     if (STABLES.has(asset)) return qty;
     const direct = priceMap[`${asset}USDT`];
     if (direct) return qty * direct;
+    const btcPrice = priceMap['BTCUSDT'] || 0;
+    const viaBtc = priceMap[`${asset}BTC`];
+    if (viaBtc && btcPrice) return qty * viaBtc * btcPrice;
     return 0;
   };
 
   let spotUsdt = 0;
   let fundingUsdt = 0;
+  let earnUsdt = 0;
   const assetTotals = {};
 
   if (Array.isArray(spotRes?.balances)) {
@@ -1001,11 +1015,37 @@ async function fetchBinanceLiveSummary(apiKey, apiSecret) {
     }
   }
 
-  let totalEstimatedUsd = 0;
+  if (Array.isArray(earnRes?.rows)) {
+    for (const e of earnRes.rows) {
+      const qty = parseFloat(e.totalAmount || '0');
+      if (qty > 0.000001) {
+        if (e.asset === 'USDT') earnUsdt += qty;
+        assetTotals[e.asset] = (assetTotals[e.asset] || 0) + qty;
+      }
+    }
+  }
+
+  // Parse official multi-wallet balances (Spot, Funding, Earn, Futures, Margin, etc.)
+  let allWalletsUsd = 0;
+  const walletBreakdown = [];
+  if (Array.isArray(walletBalancesRes)) {
+    for (const w of walletBalancesRes) {
+      const bal = parseFloat(w.balance || '0');
+      if (w.activate && bal > 0.0001) {
+        allWalletsUsd += bal;
+        walletBreakdown.push({
+          wallet: w.walletName,
+          usd: Number(bal.toFixed(2)),
+        });
+      }
+    }
+  }
+
+  let computedAssetUsd = 0;
   const topAssets = Object.entries(assetTotals)
     .map(([asset, qty]) => {
       const usd = toUsd(asset, qty);
-      totalEstimatedUsd += usd;
+      computedAssetUsd += usd;
       return {
         asset,
         amount: Number(qty.toFixed(4)),
@@ -1016,12 +1056,17 @@ async function fetchBinanceLiveSummary(apiKey, apiSecret) {
     .sort((a, b) => b.usd - a.usd)
     .slice(0, 6);
 
+  const finalTotalUsd = Math.max(allWalletsUsd, computedAssetUsd);
+  const totalUsdt = spotUsdt + fundingUsdt + earnUsdt;
+
   return {
     connected: true,
     spot_usdt: Number(spotUsdt.toFixed(2)),
     funding_usdt: Number(fundingUsdt.toFixed(2)),
-    total_usdt: Number((spotUsdt + fundingUsdt).toFixed(2)),
-    total_estimated_usd: Number(totalEstimatedUsd.toFixed(2)),
+    earn_usdt: Number(earnUsdt.toFixed(2)),
+    total_usdt: Number((totalUsdt > 0 ? totalUsdt : finalTotalUsd).toFixed(2)),
+    total_estimated_usd: Number(finalTotalUsd.toFixed(2)),
+    wallet_breakdown: walletBreakdown,
     top_assets: topAssets,
     recent_deposits_count: Array.isArray(deposits) ? deposits.length : 0,
   };

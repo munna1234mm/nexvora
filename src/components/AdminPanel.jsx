@@ -199,6 +199,7 @@ export default function AdminPanel({
       'Strictly limited-time entry price! The price will go back up very soon.',
     offer_duration_hours: '',
     offer_ends_at: null,
+    binance_pay_id: '',
     bep20_address: '',
     trc20_address: '',
     erc20_address: '',
@@ -316,6 +317,7 @@ export default function AdminPanel({
         offer_reason: s.offer_reason || '',
         offer_duration_hours: '',
         offer_ends_at: s.offer_ends_at || null,
+        binance_pay_id: s.binance_pay_id || '',
         bep20_address: s.bep20_address || '',
         trc20_address: s.trc20_address || '',
         erc20_address: s.erc20_address || '',
@@ -581,6 +583,7 @@ export default function AdminPanel({
       if (!isDemoMode) {
         await saveAdminPaymentSettings({
           vip_price_usd: Number(payForm.vip_price_usd) || 20,
+          binance_pay_id: payForm.binance_pay_id,
           bep20_address: payForm.bep20_address,
           trc20_address: payForm.trc20_address,
           erc20_address: payForm.erc20_address,
@@ -2253,8 +2256,27 @@ export default function AdminPanel({
 
                     <div className="space-y-4 rounded-2xl border border-white/10 bg-obsidian-900/60 p-4 sm:p-5">
                       <h3 className="text-sm font-bold text-gold-300">
-                        USDT Deposit Wallet Addresses
+                        Binance Pay ID & USDT Deposit Addresses
                       </h3>
+
+                      <div>
+                        <label className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-slate-200">
+                          <BnbLogo className="h-5 w-5" />
+                          <span>Binance Pay ID (0% Fee • Instant Auto-Verify)</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={payForm.binance_pay_id}
+                          onChange={(e) =>
+                            setPayForm((p) => ({
+                              ...p,
+                              binance_pay_id: e.target.value,
+                            }))
+                          }
+                          placeholder="e.g. 523489012"
+                          className="w-full rounded-xl border border-[#F3BA2F]/35 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#F3BA2F]"
+                        />
+                      </div>
 
                       <div>
                         <label className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-slate-200">

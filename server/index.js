@@ -1079,6 +1079,64 @@ function normalizeTxId(raw) {
     .replace(/^off-chain transfer\s+/i, '');
 }
 
+async function verifyBinancePayOrder({ apiKey, apiSecret, orderId, minAmount }) {
+  const res = await binanceSignedGet(
+    apiKey,
+    apiSecret,
+    '/sapi/v1/pay/transactions',
+    { limit: 100 }
+  );
+  const list = Array.isArray(res?.data) ? res.data : [];
+  const target = String(orderId || '').trim().toLowerCase();
+
+  const match = list.find((item) => {
+    const oid = String(item.orderId || '').trim().toLowerCase();
+    const tid = String(item.transactionId || '').trim().toLowerCase();
+    return oid === target || tid === target;
+  });
+
+  if (!match) {
+    return {
+      verified: false,
+      pending: true,
+      reason:
+        'Binance Pay Order ID not found yet. Ensure you entered the exact Order ID from Binance Pay and try again in 30 seconds.',
+    };
+  }
+
+  const amount = parseFloat(match.amount || '0');
+  const currency = String(match.currency || 'USDT').toUpperCase();
+
+  if (amount <= 0) {
+    return {
+      verified: false,
+      reason: 'This Binance Pay Order ID is an outgoing transfer, not an incoming payment.',
+    };
+  }
+  if (!['USDT', 'USDC', 'FDUSD', 'BUSD'].includes(currency)) {
+    return {
+      verified: false,
+      amount,
+      reason: `Unsupported currency (${currency}). Please send USDT.`,
+    };
+  }
+  if (amount < Number(minAmount) - 0.5) {
+    return {
+      verified: false,
+      amount,
+      reason: `Insufficient Binance Pay amount ($${amount} ${currency} received; minimum required $${minAmount} USDT).`,
+    };
+  }
+
+  return {
+    verified: true,
+    amount: Number(amount.toFixed(2)),
+    coin: currency,
+    network: 'BINANCE_PAY',
+    txId: match.orderId || match.transactionId,
+  };
+}
+
 async function verifyDepositOnBinance({ apiKey, apiSecret, txid, minAmount }) {
   const deposits = await binanceSignedGet(
     apiKey,
@@ -1189,6 +1247,7 @@ app.get('/api/payments/config', async (_req, res) => {
     res.json({
       ...pricing,
       addresses: {
+        BINANCE_PAY: s.binance_pay_id || '',
         BEP20: s.bep20_address || '',
         TRC20: s.trc20_address || '',
         ERC20: s.erc20_address || '',
@@ -1210,11 +1269,18 @@ app.post('/api/payments/verify', optionalAuth, async (req, res) => {
   const network = String(req.body?.network || '').toUpperCase();
   const txid = String(req.body?.txid || '').trim();
 
-  if (!['BEP20', 'ERC20', 'TRC20'].includes(network)) {
-    return res.status(400).json({ error: 'Please select a valid network (BEP20, TRC20, or ERC20).' });
+  if (!['BINANCE_PAY', 'BEP20', 'ERC20', 'TRC20'].includes(network)) {
+    return res.status(400).json({
+      error: 'Please select a valid method (Binance Pay, BEP20, TRC20, or ERC20).',
+    });
   }
-  if (txid.length < 10) {
-    return res.status(400).json({ error: 'Please enter a valid Transaction Hash (TxID).' });
+  if (txid.length < 6) {
+    return res.status(400).json({
+      error:
+        network === 'BINANCE_PAY'
+          ? 'Please enter a valid Binance Pay Order ID.'
+          : 'Please enter a valid Transaction Hash (TxID).',
+    });
   }
 
   try {
@@ -1247,12 +1313,20 @@ app.post('/api/payments/verify', optionalAuth, async (req, res) => {
 
     if (settings.binance_api_key && settings.binance_api_secret) {
       try {
-        const result = await verifyDepositOnBinance({
-          apiKey: settings.binance_api_key,
-          apiSecret: settings.binance_api_secret,
-          txid,
-          minAmount: requiredAmount,
-        });
+        const result =
+          network === 'BINANCE_PAY'
+            ? await verifyBinancePayOrder({
+                apiKey: settings.binance_api_key,
+                apiSecret: settings.binance_api_secret,
+                orderId: txid,
+                minAmount: requiredAmount,
+              })
+            : await verifyDepositOnBinance({
+                apiKey: settings.binance_api_key,
+                apiSecret: settings.binance_api_secret,
+                txid,
+                minAmount: requiredAmount,
+              });
 
         if (result.verified) {
           const txRows = await pool.query(
@@ -1304,13 +1378,15 @@ app.post('/api/payments/verify', optionalAuth, async (req, res) => {
       binanceFailedOrBlocked = true;
     }
 
-    // 2. Direct On-Chain Auto-Verification (Works globally even if Binance API is geo-restricted!)
+    // 2. Direct On-Chain Auto-Verification (for BEP20/TRC20/ERC20)
     const expectedAddress =
       network === 'BEP20'
         ? settings.bep20_address
         : network === 'TRC20'
         ? settings.trc20_address
-        : settings.erc20_address;
+        : network === 'ERC20'
+        ? settings.erc20_address
+        : '';
 
     if (expectedAddress) {
       try {
@@ -1415,6 +1491,7 @@ app.get('/api/admin/payment-settings', optionalAuth, requireAdmin, async (_req, 
           s.offer_reason ||
           'Strictly limited-time entry price! The price will go back up very soon.',
         offer_ends_at: s.offer_ends_at ? new Date(s.offer_ends_at).toISOString() : null,
+        binance_pay_id: s.binance_pay_id || '',
         bep20_address: s.bep20_address || '',
         erc20_address: s.erc20_address || '',
         trc20_address: s.trc20_address || '',
@@ -1466,6 +1543,9 @@ app.put('/api/admin/payment-settings', optionalAuth, requireAdmin, async (req, r
       offerEndsAt = new Date(Date.now() + hours * 3600 * 1000).toISOString();
     }
 
+    const binancePayId = String(
+      req.body?.binance_pay_id ?? current.binance_pay_id ?? ''
+    ).trim();
     const bep20 = String(req.body?.bep20_address ?? current.bep20_address ?? '').trim();
     const erc20 = String(req.body?.erc20_address ?? current.erc20_address ?? '').trim();
     const trc20 = String(req.body?.trc20_address ?? current.trc20_address ?? '').trim();
@@ -1486,11 +1566,12 @@ app.put('/api/admin/payment-settings', optionalAuth, requireAdmin, async (req, r
            offer_title = $4,
            offer_reason = $5,
            offer_ends_at = $6,
-           bep20_address = $7,
-           erc20_address = $8,
-           trc20_address = $9,
-           binance_api_key = $10,
-           binance_api_secret = $11,
+           binance_pay_id = $7,
+           bep20_address = $8,
+           erc20_address = $9,
+           trc20_address = $10,
+           binance_api_key = $11,
+           binance_api_secret = $12,
            updated_at = now()
        where id = 1`,
       [
@@ -1500,6 +1581,7 @@ app.put('/api/admin/payment-settings', optionalAuth, requireAdmin, async (req, r
         offerTitle,
         offerReason,
         offerEndsAt,
+        binancePayId,
         bep20,
         erc20,
         trc20,
@@ -1638,12 +1720,20 @@ app.post(
         return res.status(400).json({ error: 'Binance API keys are not configured.' });
       }
 
-      const result = await verifyDepositOnBinance({
-        apiKey: s.binance_api_key,
-        apiSecret: s.binance_api_secret,
-        txid: tx.txid,
-        minAmount: Number(s.vip_price_usd || 20),
-      });
+      const result =
+        tx.network === 'BINANCE_PAY'
+          ? await verifyBinancePayOrder({
+              apiKey: s.binance_api_key,
+              apiSecret: s.binance_api_secret,
+              orderId: tx.txid,
+              minAmount: Number(s.vip_price_usd || 20),
+            })
+          : await verifyDepositOnBinance({
+              apiKey: s.binance_api_key,
+              apiSecret: s.binance_api_secret,
+              txid: tx.txid,
+              minAmount: Number(s.vip_price_usd || 20),
+            });
 
       if (result.verified) {
         await pool.query(

@@ -17,24 +17,27 @@ import { NetworkIcon, UsdtLogo } from './CryptoIcons';
 
 const NETWORKS = [
   {
+    id: 'BINANCE_PAY',
+    label: 'Binance Pay',
+    name: '0% Fee • Instant',
+    accent: 'border-[#F3BA2F]/70 bg-[#F3BA2F]/15',
+  },
+  {
     id: 'BEP20',
     label: 'BEP20',
     name: 'BNB Smart Chain',
-    fee: 'Low Fee',
     accent: 'border-[#F3BA2F]/60 bg-[#F3BA2F]/12',
   },
   {
     id: 'TRC20',
     label: 'TRC20',
     name: 'TRON Network',
-    fee: 'Fast',
     accent: 'border-[#EF0027]/60 bg-[#EF0027]/12',
   },
   {
     id: 'ERC20',
     label: 'ERC20',
     name: 'Ethereum',
-    fee: 'ETH Chain',
     accent: 'border-[#627EEA]/60 bg-[#627EEA]/12',
   },
 ];
@@ -48,10 +51,10 @@ export default function BuyNowModal({
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [config, setConfig] = useState({
     vip_price_usd: 20,
-    addresses: { BEP20: '', TRC20: '', ERC20: '' },
+    addresses: { BINANCE_PAY: '', BEP20: '', TRC20: '', ERC20: '' },
     autoVerifyEnabled: false,
   });
-  const [selectedNet, setSelectedNet] = useState('BEP20');
+  const [selectedNet, setSelectedNet] = useState('BINANCE_PAY');
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [txid, setTxid] = useState('');
@@ -100,8 +103,12 @@ export default function BuyNowModal({
     NETWORKS.find((n) => n.id === selectedNet) || NETWORKS[0];
   const activeAddress = config.addresses?.[selectedNet] || '';
   const hasAnyAddress = Boolean(
-    config.addresses?.BEP20 || config.addresses?.TRC20 || config.addresses?.ERC20
+    config.addresses?.BINANCE_PAY ||
+      config.addresses?.BEP20 ||
+      config.addresses?.TRC20 ||
+      config.addresses?.ERC20
   );
+  const isBinancePay = selectedNet === 'BINANCE_PAY';
 
   function handleCopyAddress() {
     if (!activeAddress) return;
@@ -112,10 +119,12 @@ export default function BuyNowModal({
 
   async function handleVerify(e) {
     e.preventDefault();
-    if (!txid.trim() || txid.trim().length < 10) {
+    if (!txid.trim() || txid.trim().length < 6) {
       setResult({
         type: 'error',
-        text: 'Please paste a valid Transaction Hash (TxID).',
+        text: isBinancePay
+          ? 'Please paste a valid Binance Pay Order ID.'
+          : 'Please paste a valid Transaction Hash (TxID).',
       });
       return;
     }
@@ -211,9 +220,9 @@ export default function BuyNowModal({
             {/* Step 1: Select Network with Official Crypto Logos */}
             <div>
               <label className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Step 1 — Choose USDT Network
+                Step 1 — Choose Payment Method
               </label>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 {NETWORKS.map((net) => {
                   const available = Boolean(config.addresses?.[net.id]);
                   const active = selectedNet === net.id;
@@ -259,7 +268,9 @@ export default function BuyNowModal({
                   <NetworkIcon network={selectedNet} className="h-6 w-6" />
                   <div>
                     <p className="text-xs font-extrabold text-white">
-                      USDT ({activeNetObj.label}) Address
+                      {isBinancePay
+                        ? 'Official Binance Pay ID'
+                        : `USDT (${activeNetObj.label}) Address`}
                     </p>
                     <p className="text-[10px] text-slate-400">
                       {activeNetObj.name}
@@ -314,22 +325,41 @@ export default function BuyNowModal({
               </div>
 
               <p className="mt-2.5 text-[11px] leading-relaxed text-amber-300/90">
-                ⚠️ Send only <b>USDT</b> via <b>{selectedNet} ({activeNetObj.name})</b>.
-                Wrong network transfers cannot be recovered.
+                {isBinancePay ? (
+                  <>
+                    ⚡ Open Binance App → <b>Pay → Send → Binance ID</b>, enter
+                    this ID and send <b>${config.vip_price_usd} USDT</b> (0%
+                    Fee!). Then paste your <b>Order ID</b> below.
+                  </>
+                ) : (
+                  <>
+                    ⚠️ Send only <b>USDT</b> via{' '}
+                    <b>
+                      {selectedNet} ({activeNetObj.name})
+                    </b>
+                    . Wrong network transfers cannot be recovered.
+                  </>
+                )}
               </p>
             </div>
 
-            {/* Step 3: Paste TxID */}
+            {/* Step 3: Paste TxID / Order ID */}
             <div>
               <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Step 2 — Paste Transaction Hash (TxID)
+                {isBinancePay
+                  ? 'Step 2 — Paste Binance Pay Order ID'
+                  : 'Step 2 — Paste Transaction Hash (TxID)'}
               </label>
               <input
                 type="text"
                 required
                 value={txid}
                 onChange={(e) => setTxid(e.target.value)}
-                placeholder="Paste your Binance / Wallet TxID here..."
+                placeholder={
+                  isBinancePay
+                    ? 'Paste your Binance Pay Order ID here...'
+                    : 'Paste your Binance / Wallet TxID here...'
+                }
                 className="w-full rounded-xl border border-white/15 bg-obsidian-900 px-4 py-3 font-mono text-xs text-white placeholder-slate-500 outline-none transition focus:border-gold-400"
               />
             </div>

@@ -51,7 +51,8 @@ export function UsdtLogo({ className = 'h-5 w-5' }) {
 }
 
 export function NetworkIcon({ network, className = 'h-7 w-7' }) {
-  if (network === 'BEP20') return <BnbLogo className={className} />;
+  if (network === 'BINANCE_PAY' || network === 'BEP20')
+    return <BnbLogo className={className} />;
   if (network === 'TRC20') return <TronLogo className={className} />;
   if (network === 'ERC20') return <EthLogo className={className} />;
   return <UsdtLogo className={className} />;

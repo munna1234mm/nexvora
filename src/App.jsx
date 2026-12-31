@@ -5,6 +5,7 @@ import {
   fetchMethods,
   fetchMethodById,
   setAuthToken,
+  checkTelegramLoginStatus,
 } from './lib/api';
 import {
   loadDemoMethods,
@@ -17,7 +18,7 @@ import MethodList from './components/MethodList';
 import MethodDetail from './components/MethodDetail';
 import AdminPanel from './components/AdminPanel';
 import PricingPage from './components/PricingPage';
-import AuthModal from './components/AuthModal';
+import AuthModal, { PENDING_LOGIN_KEY } from './components/AuthModal';
 import PremiumGateModal from './components/PremiumGateModal';
 import BuyNowModal from './components/BuyNowModal';
 
@@ -89,13 +90,33 @@ export default function App() {
           return;
         }
         setIsDemoMode(false);
-        const [me, list] = await Promise.all([
+        let [me, list] = await Promise.all([
           fetchCurrentUser().catch(() => null),
           fetchMethods().catch(() => []),
         ]);
+        // Auto-complete pending Telegram login if user returned after tapping START
+        if (!me) {
+          try {
+            const pendingCode = localStorage.getItem(PENDING_LOGIN_KEY);
+            if (pendingCode) {
+              const st = await checkTelegramLoginStatus(pendingCode).catch(() => null);
+              if (st?.status === 'approved' && st.token) {
+                setAuthToken(st.token);
+                localStorage.removeItem(PENDING_LOGIN_KEY);
+                me = st.user;
+                list = await fetchMethods().catch(() => list);
+              } else if (st?.status === 'expired' || st?.status === 'consumed') {
+                localStorage.removeItem(PENDING_LOGIN_KEY);
+              }
+            }
+          } catch {}
+        }
         if (mounted) {
           setUser(me);
           setMethods(list);
+          if (me?.role === 'admin' && window.location.pathname === '/admin') {
+            setActiveView('admin');
+          }
         }
       } catch {
         if (!mounted) return;

@@ -6,7 +6,8 @@ import {
   ExternalLink,
   CheckCircle2,
   ShieldCheck,
-  Smartphone,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   startTelegramLogin,
@@ -14,15 +15,13 @@ import {
   setAuthToken,
 } from '../lib/api';
 
-function isMobileDevice() {
-  if (typeof navigator === 'undefined') return false;
-  return /Android|iPhone|iPad|iPod|Mobile|Telegram/i.test(navigator.userAgent);
-}
+export const PENDING_LOGIN_KEY = 'nexvora_pending_login_code';
 
 export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
   const [step, setStep] = useState('preparing'); // 'preparing' | 'ready' | 'waiting' | 'success'
-  const [session, setSession] = useState(null); // { code, botUsername, telegramUrl, tgDeepLink }
+  const [session, setSession] = useState(null); // { code, botUsername, telegramUrl }
   const [error, setError] = useState('');
+  const [copiedCmd, setCopiedCmd] = useState(false);
   const pollRef = useRef(null);
   const codeRef = useRef(null);
 
@@ -40,21 +39,27 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
       const statusRes = await checkTelegramLoginStatus(code);
       if (statusRes.status === 'approved' && statusRes.token) {
         stopPolling();
+        try {
+          localStorage.removeItem(PENDING_LOGIN_KEY);
+        } catch {}
         setAuthToken(statusRes.token);
         setStep('success');
         setTimeout(() => {
           onSuccess?.(statusRes.user);
           onClose();
-        }, 700);
+        }, 650);
       } else if (statusRes.status === 'expired') {
         stopPolling();
+        try {
+          localStorage.removeItem(PENDING_LOGIN_KEY);
+        } catch {}
         setSession(null);
         codeRef.current = null;
         setStep('ready');
         setError('Login session expired. Please tap Login with Telegram again.');
       }
     } catch {
-      // ignore transient errors while polling
+      // retry silently
     }
   }, [onClose, onSuccess, stopPolling]);
 
@@ -64,15 +69,13 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
     stopPolling();
     try {
       const data = await startTelegramLogin();
-      const tgDeepLink =
-        data.tgDeepLink ||
-        `tg://resolve?domain=${data.botUsername}&start=login_${data.code}`;
-      const prepared = { ...data, tgDeepLink };
-      setSession(prepared);
+      setSession(data);
       codeRef.current = data.code;
+      try {
+        localStorage.setItem(PENDING_LOGIN_KEY, data.code);
+      } catch {}
       setStep('ready');
 
-      // Start polling immediately so the moment user taps START in Telegram, it logs in
       pollRef.current = setInterval(checkStatusOnce, 2000);
     } catch (err) {
       setStep('ready');
@@ -80,8 +83,6 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
     }
   }, [checkStatusOnce, stopPolling]);
 
-  // Pre-generate login session immediately when modal opens so clicking the button
-  // is a direct synchronous navigation (never blocked by mobile popup blockers!)
   useEffect(() => {
     if (isOpen) {
       prepareSession();
@@ -94,7 +95,6 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
     return () => stopPolling();
   }, [isOpen, prepareSession, stopPolling]);
 
-  // Immediately re-check login status the instant user returns from Telegram app
   useEffect(() => {
     if (!isOpen) return;
     const handleReturn = () => {
@@ -112,28 +112,11 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
 
   if (!isOpen) return null;
 
-  const mobile = isMobileDevice();
-
-  function handleOpenTelegramClick(e) {
-    if (!session) {
-      e.preventDefault();
-      prepareSession();
-      return;
-    }
-    setStep('waiting');
-    if (mobile) {
-      // On mobile / Telegram in-app browser, trigger native tg:// deep-link directly
-      // so the bot opens with START button even if user never chatted with the bot before.
-      e.preventDefault();
-      window.location.href = session.tgDeepLink;
-      // Fallback to https://t.me/... if native scheme didn't hand off within 1.2s
-      setTimeout(() => {
-        if (document.visibilityState === 'visible') {
-          window.location.href = session.telegramUrl;
-        }
-      }, 1200);
-    }
-    // On desktop, the <a> href={session.telegramUrl} target="_blank" opens natively without popup blocking!
+  function handleCopyStartCmd() {
+    if (!session?.code) return;
+    navigator.clipboard?.writeText(`/start login_${session.code}`);
+    setCopiedCmd(true);
+    setTimeout(() => setCopiedCmd(false), 2000);
   }
 
   return (
@@ -187,25 +170,36 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
               </p>
             </div>
 
-            {/* Direct Native Telegram App Deep Link */}
-            <a
-              href={session.tgDeepLink}
-              className="gold-btn flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm shadow-gold"
-            >
-              <Smartphone className="h-4 w-4" />
-              <span>Open Telegram App (@{session.botUsername})</span>
-            </a>
-
-            {/* Direct HTTPS t.me Link */}
+            {/* Direct Universal HTTPS t.me Link (works in Telegram In-App Browser, Android, iOS & Desktop) */}
             <a
               href={session.telegramUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-gold-400/35 bg-gold-400/10 py-3 text-xs font-bold text-gold-200 transition hover:bg-gold-400/20"
+              className="gold-btn flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm shadow-gold"
             >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span>{t.authFallbackBtn}</span>
+              <ExternalLink className="h-4 w-4" />
+              <span>Open @{session.botUsername} in Telegram</span>
             </a>
+
+            <button
+              type="button"
+              onClick={handleCopyStartCmd}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 py-2.5 text-xs font-semibold text-slate-300 transition hover:border-gold-400/40 hover:text-white"
+            >
+              {copiedCmd ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  <span className="text-emerald-300">
+                    Copied! Paste in @{session.botUsername}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Copy Login Code (Manual Fallback)</span>
+                </>
+              )}
+            </button>
 
             <button
               type="button"
@@ -217,7 +211,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
           </div>
         ) : (
           <div className="space-y-4">
-            {step === 'preparing' ? (
+            {step === 'preparing' || !session ? (
               <button
                 type="button"
                 disabled
@@ -227,11 +221,12 @@ export default function AuthModal({ isOpen, onClose, onSuccess, t }) {
                 <span>Preparing Telegram Login...</span>
               </button>
             ) : (
+              /* Direct native <a> tag with ZERO e.preventDefault() so Telegram In-App Browser & Mobile OS ALWAYS open the bot! */
               <a
-                href={session ? (mobile ? session.tgDeepLink : session.telegramUrl) : '#'}
-                target={mobile ? undefined : '_blank'}
-                rel={mobile ? undefined : 'noopener noreferrer'}
-                onClick={handleOpenTelegramClick}
+                href={session.telegramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setStep('waiting')}
                 className="gold-btn flex w-full items-center justify-center gap-2.5 rounded-xl py-3.5 text-sm shadow-gold"
               >
                 <Send className="h-4 w-4" />

@@ -32,6 +32,7 @@ import {
   ArrowRight,
   Clock,
   Flame,
+  Bell,
 } from 'lucide-react';
 import MethodPromoPreviewModal from './MethodPromoPreviewModal';
 import TransactionPromoModal from './TransactionPromoModal';
@@ -40,6 +41,7 @@ import {
   createMethodApi,
   updateMethodApi,
   deleteMethodApi,
+  broadcastMethodApi,
   uploadVideoFile,
   fetchAdminUsers,
   toggleUserPremiumApi,
@@ -69,13 +71,14 @@ const CATEGORIES = [
 
 const EMPTY_FORM = {
   title: '',
-  category: 'Marketing',
+  category: 'General',
   access_tier: 'vip',
   summary: '',
   content: '',
   video_url: '',
   video_path: null,
   is_published: true,
+  notify_users: true,
 };
 
 const VALID_TABS = [
@@ -165,6 +168,7 @@ export default function AdminPanel({
   });
   const [copiedTx, setCopiedTx] = useState('');
   const [copiedMethodLink, setCopiedMethodLink] = useState('');
+  const [broadcastingId, setBroadcastingId] = useState('');
 
   // Live Binance API Status & Balance
   const [binanceStatus, setBinanceStatus] = useState({
@@ -463,6 +467,7 @@ export default function AdminPanel({
         video_url: finalVideoUrl || null,
         video_path: finalVideoPath,
         is_published: form.is_published,
+        notify_users: form.notify_users,
       };
 
       if (isDemoMode) {
@@ -495,6 +500,8 @@ export default function AdminPanel({
         type: 'success',
         text: editingId
           ? 'Method updated successfully!'
+          : form.notify_users && form.is_published
+          ? 'New method published & Telegram Bot notification is being sent to all users!'
           : 'New method published successfully!',
       });
       resetForm();
@@ -503,6 +510,25 @@ export default function AdminPanel({
     } finally {
       setSaving(false);
       setUploadStatus('');
+    }
+  }
+
+  async function handleBroadcastMethod(methodItem) {
+    if (
+      !window.confirm(
+        `Send a Telegram Bot notification for "${methodItem.title}" to ALL registered users?`
+      )
+    )
+      return;
+    setBroadcastingId(methodItem.id);
+    setMessage({ type: '', text: '' });
+    try {
+      const res = await broadcastMethodApi(methodItem.id);
+      setMessage({ type: 'success', text: res.message });
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    } finally {
+      setBroadcastingId('');
     }
   }
 
@@ -1357,17 +1383,39 @@ export default function AdminPanel({
                       )}
                   </div>
 
-                  <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={form.is_published}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, is_published: e.target.checked }))
-                      }
-                      className="h-4 w-4 rounded accent-gold-400"
-                    />
-                    <span>Publish immediately</span>
-                  </label>
+                  <div className="space-y-2.5">
+                    <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={form.is_published}
+                        onChange={(e) =>
+                          setForm((p) => ({ ...p, is_published: e.target.checked }))
+                        }
+                        className="h-4 w-4 rounded accent-gold-400"
+                      />
+                      <span>Publish immediately</span>
+                    </label>
+
+                    {!editingId && (
+                      <label className="flex cursor-pointer items-center gap-2.5 text-sm text-gold-200">
+                        <input
+                          type="checkbox"
+                          checked={form.notify_users}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              notify_users: e.target.checked,
+                            }))
+                          }
+                          className="h-4 w-4 rounded accent-gold-400"
+                        />
+                        <span className="inline-flex items-center gap-1.5">
+                          <Bell className="h-4 w-4 text-gold-400" />
+                          Notify all registered Telegram users automatically via Bot
+                        </span>
+                      </label>
+                    )}
+                  </div>
 
                   <div className="flex flex-col gap-2.5 sm:flex-row">
                     <button
@@ -1461,6 +1509,19 @@ export default function AdminPanel({
                           >
                             <Camera className="h-3.5 w-3.5" />
                             Promo
+                          </button>
+                          <button
+                            onClick={() => handleBroadcastMethod(m)}
+                            disabled={broadcastingId === m.id || isDemoMode}
+                            title="Notify all Telegram users via Bot"
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-400 hover:text-obsidian-950 disabled:opacity-50"
+                          >
+                            {broadcastingId === m.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Bell className="h-3.5 w-3.5" />
+                            )}
+                            Notify
                           </button>
                           <button
                             onClick={() => onPreviewMethod(m)}

@@ -98,37 +98,93 @@ const TG_EMOJI = {
   pin: '<tg-emoji emoji-id="5397782960512444700">📌</tg-emoji>',
 };
 
-// Helper: Send Telegram message with animated Premium Emojis (+ automatic fallback)
-async function sendTelegramMessage(chatId, text) {
-  if (!TELEGRAM_BOT_TOKEN) return;
+// Helper: Send Telegram message with animated Premium Emojis (+ optional inline buttons & automatic fallback)
+async function sendTelegramMessage(chatId, text, replyMarkup = null) {
+  if (!TELEGRAM_BOT_TOKEN) return false;
   const endpoint = `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`;
+  const baseBody = {
+    chat_id: chatId,
+    parse_mode: 'HTML',
+    ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+  };
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-        parse_mode: 'HTML',
-      }),
+      body: JSON.stringify({ ...baseBody, text }),
     });
     const data = await res.json();
-    if (!data.ok && text.includes('<tg-emoji')) {
-      // Automatic fallback to standard emojis if Telegram rejects custom emoji on bot
+    if (data.ok) return true;
+    if (text.includes('<tg-emoji')) {
       const fallbackText = text.replace(/<tg-emoji[^>]*>(.*?)<\/tg-emoji>/g, '$1');
-      await fetch(endpoint, {
+      const retryRes = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: fallbackText,
-          parse_mode: 'HTML',
-        }),
+        body: JSON.stringify({ ...baseBody, text: fallbackText }),
       });
+      const retryData = await retryRes.json();
+      return Boolean(retryData.ok);
     }
+    return false;
   } catch (err) {
     console.error('Telegram sendMessage error:', err.message);
+    return false;
   }
+}
+
+// Broadcast a newly published method to all registered Telegram users (rate-limit safe)
+async function broadcastNewMethodToAllUsers(method) {
+  if (!pool || !TELEGRAM_BOT_TOKEN || !method) return { total: 0, sent: 0 };
+  const { rows: users } = await pool.query(
+    `select distinct telegram_id from public.vip_users where telegram_id is not null`
+  );
+  if (!users.length) return { total: 0, sent: 0 };
+
+  const publicUrl = (
+    process.env.PUBLIC_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    'https://nexvora.cv'
+  )
+    .trim()
+    .replace(/\/$/, '');
+
+  const methodUrl = `${publicUrl}/method/${method.id}`;
+  const isFree = method.access_tier === 'free';
+  const hasVideo = Boolean(method.video_url);
+
+  const safeTitle = escapeHtmlAttr(method.title);
+  const safeSummary = method.summary ? escapeHtmlAttr(method.summary) : '';
+
+  const text =
+    `${TG_EMOJI.crown} <b>NEW ${isFree ? 'FREE' : 'VIP'} METHOD ADDED ON NEXVORA VIP!</b> ${TG_EMOJI.sparkle}\n\n` +
+    `${TG_EMOJI.pin} <b>${safeTitle}</b>\n` +
+    (safeSummary ? `\n${TG_EMOJI.bolt} ${safeSummary}\n` : '') +
+    (hasVideo ? `\n${TG_EMOJI.diamond} <b>Includes Exclusive HD Video Walkthrough!</b>\n` : '') +
+    `\n${TG_EMOJI.check} Tested & 100% Working\n` +
+    `${TG_EMOJI.rocket} Tap the button below to view this method now!`;
+
+  const replyMarkup = {
+    inline_keyboard: [
+      [
+        {
+          text: isFree ? '🎁 Open Free Method' : '👑 Open VIP Method',
+          url: methodUrl,
+        },
+      ],
+    ],
+  };
+
+  let sent = 0;
+  for (const u of users) {
+    const ok = await sendTelegramMessage(u.telegram_id, text, replyMarkup);
+    if (ok) sent += 1;
+    // Stay safely under Telegram's 30 messages/sec broadcast limit
+    await new Promise((r) => setTimeout(r, 45));
+  }
+  console.log(
+    `[Broadcast] Method "${method.title}" notified ${sent}/${users.length} Telegram users.`
+  );
+  return { total: users.length, sent };
 }
 
 // Helper: Fetch user's Telegram profile photo file_id
@@ -642,6 +698,7 @@ app.post('/api/admin/methods', optionalAuth, requireAdmin, async (req, res) => {
     video_path,
     is_published,
     access_tier,
+    notify_users,
   } = req.body;
   if (!title?.trim() || !content?.trim()) {
     return res
@@ -649,6 +706,7 @@ app.post('/api/admin/methods', optionalAuth, requireAdmin, async (req, res) => {
       .json({ error: 'Title and detailed content are required.' });
   }
   const tier = access_tier === 'free' ? 'free' : 'vip';
+  const published = is_published ?? true;
   try {
     const { rows } = await pool.query(
       `insert into public.methods (title, category, summary, content, video_url, video_path, is_published, access_tier, created_by)
@@ -661,17 +719,54 @@ app.post('/api/admin/methods', optionalAuth, requireAdmin, async (req, res) => {
         content.trim(),
         video_url?.trim() || null,
         video_path || null,
-        is_published ?? true,
+        published,
         tier,
         req.user.id,
       ]
     );
-    res.json({ method: rows[0] });
+    const createdMethod = rows[0];
+
+    // Auto-notify all registered Telegram users in background when published
+    if (published && notify_users !== false) {
+      broadcastNewMethodToAllUsers(createdMethod).catch((err) =>
+        console.error('[Broadcast] Background error:', err.message)
+      );
+    }
+
+    res.json({
+      method: createdMethod,
+      broadcastStarted: Boolean(published && notify_users !== false),
+    });
   } catch (err) {
     console.error('POST /api/admin/methods error:', err);
     res.status(500).json({ error: 'Failed to save method.' });
   }
 });
+
+app.post(
+  '/api/admin/methods/:id/broadcast',
+  optionalAuth,
+  requireAdmin,
+  async (req, res) => {
+    if (!pool) return res.status(500).json({ error: 'Database not configured' });
+    try {
+      const { rows } = await pool.query(
+        'select * from public.methods where id = $1',
+        [req.params.id]
+      );
+      if (!rows[0]) return res.status(404).json({ error: 'Method not found.' });
+      const result = await broadcastNewMethodToAllUsers(rows[0]);
+      res.json({
+        ok: true,
+        ...result,
+        message: `Telegram alert sent to ${result.sent} of ${result.total} registered user(s)!`,
+      });
+    } catch (err) {
+      console.error('POST /api/admin/methods/:id/broadcast error:', err);
+      res.status(500).json({ error: 'Failed to send Telegram broadcast.' });
+    }
+  }
+);
 
 app.put(
   '/api/admin/methods/:id',

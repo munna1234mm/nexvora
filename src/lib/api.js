@@ -101,6 +101,12 @@ export async function deleteMethodApi(id) {
   });
 }
 
+export async function broadcastMethodApi(id) {
+  return apiFetch(`/api/admin/methods/${encodeURIComponent(id)}/broadcast`, {
+    method: 'POST',
+  });
+}
+
 export async function fetchAdminUsers() {
   const data = await apiFetch('/api/admin/users');
   return data.users || [];

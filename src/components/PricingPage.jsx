@@ -52,27 +52,17 @@ export default function PricingPage({
   isPremium,
   freeMethodCount,
   vipMethodCount,
-  supportTelegram,
   onOpenAuth,
+  onOpenBuyNow,
   onGoToVault,
   t,
 }) {
-  const telegramBuyUrl = supportTelegram
-    ? `https://t.me/${supportTelegram}`
-    : null;
-
   function handleUpgradeClick() {
     if (!user) {
       onOpenAuth();
       return;
     }
-    if (telegramBuyUrl) {
-      window.open(telegramBuyUrl, '_blank', 'noopener,noreferrer');
-    } else {
-      alert(
-        'Please contact our official Telegram Admin to activate your Lifetime VIP membership.'
-      );
-    }
+    onOpenBuyNow?.();
   }
 
   return (

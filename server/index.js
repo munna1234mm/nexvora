@@ -759,6 +759,538 @@ app.patch(
   }
 );
 
+// ============================================================
+// Binance Official API Helper (HMAC-SHA256 Signed Deposit Check)
+// ============================================================
+async function binanceSignedGet(apiKey, apiSecret, endpointPath, params = {}) {
+  const queryObj = {
+    ...params,
+    recvWindow: 15000,
+    timestamp: Date.now(),
+  };
+  const queryString = new URLSearchParams(queryObj).toString();
+  const signature = crypto
+    .createHmac('sha256', apiSecret)
+    .update(queryString)
+    .digest('hex');
+
+  const url = `https://api.binance.com${endpointPath}?${queryString}&signature=${signature}`;
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      'X-MBX-APIKEY': apiKey,
+    },
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.msg || `Binance API error (${res.status})`);
+  }
+  return data;
+}
+
+function normalizeTxId(raw) {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^off-chain transfer\s+/i, '');
+}
+
+async function verifyDepositOnBinance({ apiKey, apiSecret, txid, minAmount }) {
+  const deposits = await binanceSignedGet(
+    apiKey,
+    apiSecret,
+    '/sapi/v1/capital/deposit/hisrec',
+    { coin: 'USDT', limit: 100 }
+  );
+
+  if (!Array.isArray(deposits)) {
+    return { verified: false, reason: 'Invalid response from Binance API.' };
+  }
+
+  const target = normalizeTxId(txid);
+  const match = deposits.find((d) => {
+    const dTx = normalizeTxId(d.txId);
+    return dTx === target || dTx.includes(target) || target.includes(dTx);
+  });
+
+  if (!match) {
+    return {
+      verified: false,
+      pending: true,
+      reason:
+        'Deposit not found on Binance yet. If you just sent USDT, wait 1–2 minutes for blockchain confirmation and click Verify again.',
+    };
+  }
+
+  const amount = parseFloat(match.amount || '0');
+  const status = Number(match.status);
+
+  if (status === 0) {
+    return {
+      verified: false,
+      pending: true,
+      amount,
+      reason: `Deposit of $${amount} USDT detected on Binance and is awaiting blockchain confirmations. Try again in 1 minute.`,
+    };
+  }
+
+  if (status !== 1 && status !== 6) {
+    return {
+      verified: false,
+      pending: false,
+      amount,
+      reason: `Binance deposit status is not completed (status code: ${status}).`,
+    };
+  }
+
+  if (amount < Number(minAmount) - 0.5) {
+    return {
+      verified: false,
+      pending: false,
+      amount,
+      reason: `Insufficient deposit amount ($${amount} USDT received; minimum required is $${minAmount} USDT).`,
+    };
+  }
+
+  return {
+    verified: true,
+    amount,
+    coin: match.coin || 'USDT',
+    network: match.network || '',
+    txId: match.txId,
+  };
+}
+
+async function getPaymentSettingsRow() {
+  const { rows } = await pool.query(
+    'select * from public.payment_settings where id = 1'
+  );
+  if (rows[0]) return rows[0];
+  const inserted = await pool.query(
+    'insert into public.payment_settings (id, vip_price_usd) values (1, 20.00) on conflict (id) do nothing returning *'
+  );
+  return inserted.rows[0] || { vip_price_usd: 20, bep20_address: '', erc20_address: '', trc20_address: '', binance_api_key: '', binance_api_secret: '' };
+}
+
+// ============================================================
+// Public & Member Crypto Payment Endpoints
+// ============================================================
+app.get('/api/payments/config', async (_req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Database not configured' });
+  try {
+    const s = await getPaymentSettingsRow();
+    res.json({
+      vip_price_usd: Number(s.vip_price_usd || 20),
+      addresses: {
+        BEP20: s.bep20_address || '',
+        TRC20: s.trc20_address || '',
+        ERC20: s.erc20_address || '',
+      },
+      autoVerifyEnabled: Boolean(s.binance_api_key && s.binance_api_secret),
+    });
+  } catch (err) {
+    console.error('GET /api/payments/config error:', err);
+    res.status(500).json({ error: 'Failed to load payment configuration.' });
+  }
+});
+
+app.post('/api/payments/verify', optionalAuth, async (req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Database not configured' });
+  if (!req.user) {
+    return res.status(401).json({ error: 'Please login with Telegram first.' });
+  }
+
+  const network = String(req.body?.network || '').toUpperCase();
+  const txid = String(req.body?.txid || '').trim();
+
+  if (!['BEP20', 'ERC20', 'TRC20'].includes(network)) {
+    return res.status(400).json({ error: 'Please select a valid network (BEP20, TRC20, or ERC20).' });
+  }
+  if (txid.length < 10) {
+    return res.status(400).json({ error: 'Please enter a valid Transaction Hash (TxID).' });
+  }
+
+  try {
+    const settings = await getPaymentSettingsRow();
+    const requiredAmount = Number(settings.vip_price_usd || 20);
+
+    // Prevent double-spending / TxID reuse
+    const existingRes = await pool.query(
+      'select * from public.payment_transactions where lower(txid) = lower($1)',
+      [txid]
+    );
+    const existing = existingRes.rows[0];
+    if (existing) {
+      if (existing.status === 'verified') {
+        return res.status(409).json({
+          error: 'This Transaction ID has already been verified and used.',
+        });
+      }
+      if (existing.user_id !== req.user.id) {
+        return res.status(409).json({
+          error: 'This Transaction ID is already submitted by another account.',
+        });
+      }
+    }
+
+    // If Binance API is configured, attempt real live auto-verification
+    if (settings.binance_api_key && settings.binance_api_secret) {
+      try {
+        const result = await verifyDepositOnBinance({
+          apiKey: settings.binance_api_key,
+          apiSecret: settings.binance_api_secret,
+          txid,
+          minAmount: requiredAmount,
+        });
+
+        if (result.verified) {
+          const txRows = await pool.query(
+            `insert into public.payment_transactions (user_id, network, coin, amount, txid, status, verification_method, binance_note, verified_at)
+             values ($1, $2, $3, $4, $5, 'verified', 'binance_auto', $6, now())
+             on conflict (txid) do update
+             set status = 'verified', amount = excluded.amount, verification_method = 'binance_auto',
+                 binance_note = excluded.binance_note, verified_at = now()
+             returning *`,
+            [
+              req.user.id,
+              network,
+              result.coin || 'USDT',
+              result.amount,
+              txid,
+              `Auto-verified via Binance API ($${result.amount} ${result.coin})`,
+            ]
+          );
+
+          const userRows = await pool.query(
+            `update public.vip_users set is_premium = true, updated_at = now() where id = $1 returning *`,
+            [req.user.id]
+          );
+          const upgradedUser = formatUser(userRows.rows[0]);
+
+          await sendTelegramMessage(
+            upgradedUser.telegram_id,
+            `${TG_EMOJI.party} <b>PAYMENT AUTO-VERIFIED!</b> ${TG_EMOJI.check}\n\n` +
+              `${TG_EMOJI.diamond} Received: <b>$${result.amount} USDT (${network})</b>\n` +
+              `${TG_EMOJI.crown} Your <b>Nexvora VIP Lifetime Membership</b> is now <b>ACTIVE</b>!\n\n` +
+              `${TG_EMOJI.rocket} All exclusive VIP methods & HD videos are now unlocked!`
+          );
+
+          return res.json({
+            verified: true,
+            status: 'verified',
+            message: `Payment of $${result.amount} USDT auto-verified! Your Lifetime VIP access is now active.`,
+            user: upgradedUser,
+            transaction: txRows.rows[0],
+          });
+        }
+
+        // Not verified yet (pending or amount mismatch) -> record as pending
+        const txRows = await pool.query(
+          `insert into public.payment_transactions (user_id, network, coin, amount, txid, status, verification_method, binance_note)
+           values ($1, $2, 'USDT', $3, $4, 'pending', 'binance_auto', $5)
+           on conflict (txid) do update
+           set binance_note = excluded.binance_note
+           returning *`,
+          [req.user.id, network, result.amount || requiredAmount, txid, result.reason]
+        );
+
+        return res.json({
+          verified: false,
+          status: 'pending',
+          message: result.reason,
+          transaction: txRows.rows[0],
+        });
+      } catch (binanceErr) {
+        console.error('Binance API verification error:', binanceErr.message);
+        const txRows = await pool.query(
+          `insert into public.payment_transactions (user_id, network, coin, amount, txid, status, verification_method, binance_note)
+           values ($1, $2, 'USDT', $3, $4, 'pending', 'binance_auto', $5)
+           on conflict (txid) do update
+           set binance_note = excluded.binance_note
+           returning *`,
+          [
+            req.user.id,
+            network,
+            requiredAmount,
+            txid,
+            `Binance API check error: ${binanceErr.message}`,
+          ]
+        );
+        return res.json({
+          verified: false,
+          status: 'pending',
+          message:
+            'Your TxID has been recorded as Pending. Auto-verification could not reach Binance right now — Admin can verify or approve it shortly.',
+          transaction: txRows.rows[0],
+        });
+      }
+    }
+
+    // Fallback if Admin hasn't added Binance API keys yet -> record as pending for Admin review
+    const txRows = await pool.query(
+      `insert into public.payment_transactions (user_id, network, coin, amount, txid, status, verification_method, binance_note)
+       values ($1, $2, 'USDT', $3, $4, 'pending', 'manual', 'Waiting for Admin approval (Binance API not configured yet)')
+       on conflict (txid) do update set binance_note = excluded.binance_note
+       returning *`,
+      [req.user.id, network, requiredAmount, txid]
+    );
+
+    return res.json({
+      verified: false,
+      status: 'pending',
+      message:
+        'Your deposit TxID has been submitted! Admin will verify and activate your VIP account shortly.',
+      transaction: txRows.rows[0],
+    });
+  } catch (err) {
+    console.error('POST /api/payments/verify error:', err);
+    res.status(500).json({ error: 'Failed to process deposit verification.' });
+  }
+});
+
+// ============================================================
+// Admin API: Payment Settings, Binance API Test & Transactions
+// ============================================================
+app.get('/api/admin/payment-settings', optionalAuth, requireAdmin, async (_req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Database not configured' });
+  try {
+    const s = await getPaymentSettingsRow();
+    const maskKey = (k) =>
+      k && k.length > 8 ? `${k.slice(0, 4)}••••••••${k.slice(-4)}` : k ? '••••••••' : '';
+    res.json({
+      settings: {
+        vip_price_usd: Number(s.vip_price_usd || 20),
+        bep20_address: s.bep20_address || '',
+        erc20_address: s.erc20_address || '',
+        trc20_address: s.trc20_address || '',
+        binance_api_key_masked: maskKey(s.binance_api_key),
+        has_binance_api_key: Boolean(s.binance_api_key),
+        has_binance_api_secret: Boolean(s.binance_api_secret),
+      },
+    });
+  } catch (err) {
+    console.error('GET /api/admin/payment-settings error:', err);
+    res.status(500).json({ error: 'Failed to load payment settings.' });
+  }
+});
+
+app.put('/api/admin/payment-settings', optionalAuth, requireAdmin, async (req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Database not configured' });
+  try {
+    const current = await getPaymentSettingsRow();
+    const vipPrice = Number(req.body?.vip_price_usd) || 20;
+    const bep20 = String(req.body?.bep20_address ?? current.bep20_address ?? '').trim();
+    const erc20 = String(req.body?.erc20_address ?? current.erc20_address ?? '').trim();
+    const trc20 = String(req.body?.trc20_address ?? current.trc20_address ?? '').trim();
+    const apiKey =
+      req.body?.binance_api_key && String(req.body.binance_api_key).trim()
+        ? String(req.body.binance_api_key).trim()
+        : current.binance_api_key || '';
+    const apiSecret =
+      req.body?.binance_api_secret && String(req.body.binance_api_secret).trim()
+        ? String(req.body.binance_api_secret).trim()
+        : current.binance_api_secret || '';
+
+    await pool.query(
+      `update public.payment_settings
+       set vip_price_usd = $1, bep20_address = $2, erc20_address = $3, trc20_address = $4,
+           binance_api_key = $5, binance_api_secret = $6, updated_at = now()
+       where id = 1`,
+      [vipPrice, bep20, erc20, trc20, apiKey, apiSecret]
+    );
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('PUT /api/admin/payment-settings error:', err);
+    res.status(500).json({ error: 'Failed to save payment settings.' });
+  }
+});
+
+app.post(
+  '/api/admin/payment-settings/test-binance',
+  optionalAuth,
+  requireAdmin,
+  async (_req, res) => {
+    if (!pool) return res.status(500).json({ error: 'Database not configured' });
+    try {
+      const s = await getPaymentSettingsRow();
+      if (!s.binance_api_key || !s.binance_api_secret) {
+        return res
+          .status(400)
+          .json({ error: 'Save your Binance API Key and Secret first.' });
+      }
+      const deposits = await binanceSignedGet(
+        s.binance_api_key,
+        s.binance_api_secret,
+        '/sapi/v1/capital/deposit/hisrec',
+        { limit: 5 }
+      );
+      res.json({
+        ok: true,
+        message: `Binance API Connected! Found ${Array.isArray(deposits) ? deposits.length : 0} recent deposit record(s).`,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: `Binance API test failed: ${err.message}. Ensure "Enable Reading" is enabled on your Binance API key.`,
+      });
+    }
+  }
+);
+
+app.get('/api/admin/transactions', optionalAuth, requireAdmin, async (_req, res) => {
+  if (!pool) return res.status(500).json({ error: 'Database not configured' });
+  try {
+    const [txRes, statsRes] = await Promise.all([
+      pool.query(
+        `select t.*, u.full_name, u.telegram_username, u.telegram_id, u.avatar_file_id
+         from public.payment_transactions t
+         join public.vip_users u on u.id = t.user_id
+         order by t.created_at desc
+         limit 200`
+      ),
+      pool.query(
+        `select
+           count(*)::int as total_users,
+           count(*) filter (where is_premium = true or role = 'admin')::int as paid_users,
+           count(*) filter (where is_premium = false and role <> 'admin')::int as free_users
+         from public.vip_users`
+      ),
+    ]);
+
+    const transactions = txRes.rows.map((r) => ({
+      ...r,
+      amount: Number(r.amount),
+      avatar_url: r.avatar_file_id ? `/api/avatar/${r.telegram_id}` : null,
+    }));
+
+    const totalRevenue = transactions
+      .filter((t) => t.status === 'verified')
+      .reduce((acc, t) => acc + Number(t.amount || 0), 0);
+
+    res.json({
+      transactions,
+      stats: {
+        ...(statsRes.rows[0] || { total_users: 0, paid_users: 0, free_users: 0 }),
+        total_revenue_usd: Number(totalRevenue.toFixed(2)),
+        verified_tx_count: transactions.filter((t) => t.status === 'verified').length,
+        pending_tx_count: transactions.filter((t) => t.status === 'pending').length,
+      },
+    });
+  } catch (err) {
+    console.error('GET /api/admin/transactions error:', err);
+    res.status(500).json({ error: 'Failed to load transactions.' });
+  }
+});
+
+app.post(
+  '/api/admin/transactions/:id/reverify',
+  optionalAuth,
+  requireAdmin,
+  async (req, res) => {
+    if (!pool) return res.status(500).json({ error: 'Database not configured' });
+    try {
+      const txRes = await pool.query(
+        'select * from public.payment_transactions where id = $1',
+        [req.params.id]
+      );
+      const tx = txRes.rows[0];
+      if (!tx) return res.status(404).json({ error: 'Transaction not found.' });
+      const s = await getPaymentSettingsRow();
+      if (!s.binance_api_key || !s.binance_api_secret) {
+        return res.status(400).json({ error: 'Binance API keys are not configured.' });
+      }
+
+      const result = await verifyDepositOnBinance({
+        apiKey: s.binance_api_key,
+        apiSecret: s.binance_api_secret,
+        txid: tx.txid,
+        minAmount: Number(s.vip_price_usd || 20),
+      });
+
+      if (result.verified) {
+        await pool.query(
+          `update public.payment_transactions
+           set status = 'verified', amount = $1, verification_method = 'binance_auto',
+               binance_note = $2, verified_at = now()
+           where id = $3`,
+          [result.amount, `Auto-verified via Binance API ($${result.amount} USDT)`, tx.id]
+        );
+        const uRes = await pool.query(
+          `update public.vip_users set is_premium = true, updated_at = now() where id = $1 returning *`,
+          [tx.user_id]
+        );
+        const upgraded = formatUser(uRes.rows[0]);
+        if (upgraded) {
+          await sendTelegramMessage(
+            upgraded.telegram_id,
+            `${TG_EMOJI.party} <b>PAYMENT VERIFIED!</b> ${TG_EMOJI.check}\n\n` +
+              `${TG_EMOJI.diamond} Deposit of <b>$${result.amount} USDT</b> confirmed!\n` +
+              `${TG_EMOJI.crown} Your <b>Nexvora VIP Lifetime Membership</b> is now <b>ACTIVE</b>! ${TG_EMOJI.rocket}`
+          );
+        }
+        return res.json({ verified: true, message: 'Verified via Binance and VIP activated!' });
+      }
+
+      await pool.query(
+        'update public.payment_transactions set binance_note = $1 where id = $2',
+        [result.reason, tx.id]
+      );
+      res.json({ verified: false, message: result.reason });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  }
+);
+
+app.patch(
+  '/api/admin/transactions/:id/status',
+  optionalAuth,
+  requireAdmin,
+  async (req, res) => {
+    if (!pool) return res.status(500).json({ error: 'Database not configured' });
+    const status = req.body?.status;
+    if (!['verified', 'rejected'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid status.' });
+    }
+    try {
+      const txRes = await pool.query(
+        `update public.payment_transactions
+         set status = $1,
+             verification_method = 'admin_manual',
+             binance_note = $2,
+             verified_at = case when $1 = 'verified' then now() else verified_at end
+         where id = $3
+         returning *`,
+        [
+          status,
+          status === 'verified' ? 'Approved manually by Admin' : 'Rejected by Admin',
+          req.params.id,
+        ]
+      );
+      const tx = txRes.rows[0];
+      if (!tx) return res.status(404).json({ error: 'Transaction not found.' });
+
+      if (status === 'verified') {
+        const uRes = await pool.query(
+          `update public.vip_users set is_premium = true, updated_at = now() where id = $1 returning *`,
+          [tx.user_id]
+        );
+        const upgraded = formatUser(uRes.rows[0]);
+        if (upgraded) {
+          await sendTelegramMessage(
+            upgraded.telegram_id,
+            `${TG_EMOJI.party} <b>PAYMENT APPROVED!</b> ${TG_EMOJI.check}\n\n` +
+              `${TG_EMOJI.crown} Your <b>Nexvora VIP Lifetime Membership</b> is now <b>ACTIVE</b>! ${TG_EMOJI.rocket}`
+          );
+        }
+      }
+      res.json({ ok: true, transaction: tx });
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to update transaction.' });
+    }
+  }
+);
+
 // Serve built React Frontend (SPA)
 app.use(express.static(distDir));
 app.get('*', (_req, res) => {

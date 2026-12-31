@@ -111,3 +111,56 @@ export async function toggleUserPremiumApi(userId, isPremium) {
   );
   return data.user;
 }
+
+// ============================================================
+// Crypto Payments & Binance Auto-Verification API
+// ============================================================
+export async function fetchPaymentConfig() {
+  return apiFetch('/api/payments/config');
+}
+
+export async function verifyCryptoDepositApi({ network, txid }) {
+  return apiFetch('/api/payments/verify', {
+    method: 'POST',
+    body: JSON.stringify({ network, txid }),
+  });
+}
+
+export async function fetchAdminPaymentSettings() {
+  const data = await apiFetch('/api/admin/payment-settings');
+  return data.settings;
+}
+
+export async function saveAdminPaymentSettings(payload) {
+  return apiFetch('/api/admin/payment-settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function testBinanceApiConnection() {
+  return apiFetch('/api/admin/payment-settings/test-binance', {
+    method: 'POST',
+  });
+}
+
+export async function fetchAdminTransactions() {
+  return apiFetch('/api/admin/transactions');
+}
+
+export async function reverifyTransactionApi(txId) {
+  return apiFetch(
+    `/api/admin/transactions/${encodeURIComponent(txId)}/reverify`,
+    { method: 'POST' }
+  );
+}
+
+export async function updateTransactionStatusApi(txId, status) {
+  return apiFetch(
+    `/api/admin/transactions/${encodeURIComponent(txId)}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }
+  );
+}

@@ -19,6 +19,7 @@ import AdminPanel from './components/AdminPanel';
 import PricingPage from './components/PricingPage';
 import AuthModal from './components/AuthModal';
 import PremiumGateModal from './components/PremiumGateModal';
+import BuyNowModal from './components/BuyNowModal';
 
 export default function App() {
   const [lang, setLang] = useState(() => getSavedLang());
@@ -33,6 +34,7 @@ export default function App() {
 
   const [activeView, setActiveView] = useState('vault');
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [buyNowModalOpen, setBuyNowModalOpen] = useState(false);
   const [lockedMethod, setLockedMethod] = useState(null);
 
   const [methods, setMethods] = useState([]);
@@ -211,8 +213,8 @@ export default function App() {
             isPremium={isPremium}
             freeMethodCount={freeMethodCount}
             vipMethodCount={vipMethodCount}
-            supportTelegram={supportTelegram}
             onOpenAuth={() => setAuthModalOpen(true)}
+            onOpenBuyNow={() => setBuyNowModalOpen(true)}
             onGoToVault={() => setActiveView('vault')}
             t={t}
           />
@@ -280,6 +282,16 @@ export default function App() {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         t={t}
+      />
+
+      <BuyNowModal
+        isOpen={buyNowModalOpen}
+        onClose={() => setBuyNowModalOpen(false)}
+        isDemoMode={isDemoMode}
+        onUpgraded={(upgradedUser) => {
+          if (upgradedUser) setUser(upgradedUser);
+          loadMethods(false);
+        }}
       />
     </div>
   );

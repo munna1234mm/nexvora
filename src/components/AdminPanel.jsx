@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   PlusCircle,
   Upload,
@@ -13,6 +13,16 @@ import {
   CheckCircle2,
   X,
   Link as LinkIcon,
+  Wallet,
+  Receipt,
+  RefreshCw,
+  ShieldCheck,
+  Search,
+  DollarSign,
+  UserCheck,
+  UserX,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   createMethodApi,
@@ -22,6 +32,12 @@ import {
   fetchAdminUsers,
   toggleUserPremiumApi,
   fetchMethodById,
+  fetchAdminPaymentSettings,
+  saveAdminPaymentSettings,
+  testBinanceApiConnection,
+  fetchAdminTransactions,
+  reverifyTransactionApi,
+  updateTransactionStatusApi,
 } from '../lib/api';
 
 const CATEGORIES = [
@@ -53,12 +69,12 @@ function MemberAvatar({ member }) {
         src={member.avatar_url}
         alt={member.full_name}
         onError={() => setErr(true)}
-        className="h-9 w-9 rounded-full border border-gold-400/40 object-cover"
+        className="h-9 w-9 shrink-0 rounded-full border border-gold-400/40 object-cover"
       />
     );
   }
   return (
-    <div className="flex h-9 w-9 items-center justify-center rounded-full border border-gold-400/40 bg-obsidian-800 text-xs font-bold text-gold-300">
+    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-gold-400/40 bg-obsidian-800 text-xs font-bold text-gold-300">
       {initials}
     </div>
   );
@@ -72,7 +88,7 @@ export default function AdminPanel({
   demoProfiles,
   onUpdateDemoProfiles,
 }) {
-  const [activeTab, setActiveTab] = useState('methods');
+  const [activeTab, setActiveTab] = useState('methods'); // 'methods' | 'members' | 'transactions' | 'payments'
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
   const [videoFile, setVideoFile] = useState(null);
@@ -81,13 +97,51 @@ export default function AdminPanel({
   const [uploadStatus, setUploadStatus] = useState('');
   const [message, setMessage] = useState({ type: '', text: '' });
 
+  // Members state + filtering
   const [profiles, setProfiles] = useState(demoProfiles || []);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
+  const [memberFilter, setMemberFilter] = useState('all'); // 'all' | 'paid' | 'free'
+  const [memberSearch, setMemberSearch] = useState('');
+
+  // Transactions & Analytics state
+  const [transactions, setTransactions] = useState([]);
+  const [loadingTx, setLoadingTx] = useState(false);
+  const [stats, setStats] = useState({
+    total_users: demoProfiles?.length || 0,
+    paid_users: demoProfiles?.filter((p) => p.is_premium || p.role === 'admin').length || 0,
+    free_users: demoProfiles?.filter((p) => !p.is_premium && p.role !== 'admin').length || 0,
+    total_revenue_usd: 0,
+    verified_tx_count: 0,
+    pending_tx_count: 0,
+  });
+  const [copiedTx, setCopiedTx] = useState('');
+
+  // Payment & Binance API Settings state
+  const [payForm, setPayForm] = useState({
+    vip_price_usd: 20,
+    bep20_address: '',
+    trc20_address: '',
+    erc20_address: '',
+    binance_api_key: '',
+    binance_api_secret: '',
+    binance_api_key_masked: '',
+    has_binance_api_key: false,
+    has_binance_api_secret: false,
+  });
+  const [loadingPaySettings, setLoadingPaySettings] = useState(false);
+  const [savingPaySettings, setSavingPaySettings] = useState(false);
+  const [testingBinance, setTestingBinance] = useState(false);
+
+  // Load overview stats & members on mount
+  useEffect(() => {
+    loadProfiles();
+    loadTransactions();
+  }, [isDemoMode]);
 
   useEffect(() => {
-    if (activeTab === 'members') {
-      loadProfiles();
-    }
+    if (activeTab === 'members') loadProfiles();
+    if (activeTab === 'transactions') loadTransactions();
+    if (activeTab === 'payments') loadPaymentSettings();
   }, [activeTab]);
 
   async function loadProfiles() {
@@ -100,14 +154,78 @@ export default function AdminPanel({
       const list = await fetchAdminUsers();
       setProfiles(list);
     } catch (err) {
-      setMessage({
-        type: 'error',
-        text: 'Failed to load members: ' + err.message,
-      });
+      setMessage({ type: 'error', text: 'Failed to load users: ' + err.message });
     } finally {
       setLoadingProfiles(false);
     }
   }
+
+  async function loadTransactions() {
+    if (isDemoMode) return;
+    setLoadingTx(true);
+    try {
+      const data = await fetchAdminTransactions();
+      setTransactions(data.transactions || []);
+      if (data.stats) setStats(data.stats);
+    } catch (err) {
+      setMessage({ type: 'error', text: 'Failed to load transactions: ' + err.message });
+    } finally {
+      setLoadingTx(false);
+    }
+  }
+
+  async function loadPaymentSettings() {
+    if (isDemoMode) return;
+    setLoadingPaySettings(true);
+    try {
+      const s = await fetchAdminPaymentSettings();
+      setPayForm((prev) => ({
+        ...prev,
+        vip_price_usd: s.vip_price_usd ?? 20,
+        bep20_address: s.bep20_address || '',
+        trc20_address: s.trc20_address || '',
+        erc20_address: s.erc20_address || '',
+        binance_api_key: '',
+        binance_api_secret: '',
+        binance_api_key_masked: s.binance_api_key_masked || '',
+        has_binance_api_key: Boolean(s.has_binance_api_key),
+        has_binance_api_secret: Boolean(s.has_binance_api_secret),
+      }));
+    } catch (err) {
+      setMessage({ type: 'error', text: 'Failed to load payment settings: ' + err.message });
+    } finally {
+      setLoadingPaySettings(false);
+    }
+  }
+
+  // Live computed user counts (syncs instantly when VIP toggled)
+  const liveUserCounts = useMemo(() => {
+    const total = profiles.length || stats.total_users;
+    const paid = profiles.length
+      ? profiles.filter((p) => p.is_premium || p.role === 'admin').length
+      : stats.paid_users;
+    const free = profiles.length
+      ? profiles.filter((p) => !p.is_premium && p.role !== 'admin').length
+      : stats.free_users;
+    return { total, paid, free };
+  }, [profiles, stats]);
+
+  const filteredMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    return profiles.filter((p) => {
+      const isPaid = Boolean(p.is_premium || p.role === 'admin');
+      const matchesFilter =
+        memberFilter === 'all' ||
+        (memberFilter === 'paid' && isPaid) ||
+        (memberFilter === 'free' && !isPaid);
+      const matchesSearch =
+        !q ||
+        p.full_name?.toLowerCase().includes(q) ||
+        p.telegram_username?.toLowerCase().includes(q) ||
+        String(p.telegram_id || '').includes(q);
+      return matchesFilter && matchesSearch;
+    });
+  }, [profiles, memberFilter, memberSearch]);
 
   function handleVideoFileChange(e) {
     const file = e.target.files?.[0];
@@ -173,10 +291,7 @@ export default function AdminPanel({
   async function handleSubmit(e) {
     e.preventDefault();
     if (!form.title.trim() || !form.content.trim()) {
-      setMessage({
-        type: 'error',
-        text: 'Please enter both the Method Title and Detailed Content.',
-      });
+      setMessage({ type: 'error', text: 'Please enter both Title and Detailed Content.' });
       return;
     }
 
@@ -238,16 +353,11 @@ export default function AdminPanel({
 
       setMessage({
         type: 'success',
-        text: editingId
-          ? 'Method updated successfully!'
-          : 'New method published successfully!',
+        text: editingId ? 'Method updated successfully!' : 'New method published successfully!',
       });
       resetForm();
     } catch (err) {
-      setMessage({
-        type: 'error',
-        text: 'Failed to save: ' + (err.message || 'Unknown error'),
-      });
+      setMessage({ type: 'error', text: 'Failed to save: ' + err.message });
     } finally {
       setSaving(false);
       setUploadStatus('');
@@ -255,11 +365,7 @@ export default function AdminPanel({
   }
 
   async function handleDelete(methodItem) {
-    const ok = window.confirm(
-      `Permanently delete "${methodItem.title}"?`
-    );
-    if (!ok) return;
-
+    if (!window.confirm(`Permanently delete "${methodItem.title}"?`)) return;
     try {
       if (isDemoMode) {
         onMethodsChanged(methods.filter((m) => m.id !== methodItem.id));
@@ -292,61 +398,177 @@ export default function AdminPanel({
         );
       }
     } catch (err) {
-      setMessage({
-        type: 'error',
-        text: 'Failed to update VIP status: ' + err.message,
-      });
+      setMessage({ type: 'error', text: 'Failed to update VIP status: ' + err.message });
     }
   }
 
+  async function handleSavePaymentSettings(e) {
+    e.preventDefault();
+    setSavingPaySettings(true);
+    setMessage({ type: '', text: '' });
+    try {
+      if (!isDemoMode) {
+        await saveAdminPaymentSettings({
+          vip_price_usd: Number(payForm.vip_price_usd) || 20,
+          bep20_address: payForm.bep20_address,
+          trc20_address: payForm.trc20_address,
+          erc20_address: payForm.erc20_address,
+          binance_api_key: payForm.binance_api_key,
+          binance_api_secret: payForm.binance_api_secret,
+        });
+        await loadPaymentSettings();
+      }
+      setMessage({
+        type: 'success',
+        text: 'Payment wallet addresses & Binance API settings saved securely!',
+      });
+    } catch (err) {
+      setMessage({ type: 'error', text: 'Failed to save settings: ' + err.message });
+    } finally {
+      setSavingPaySettings(false);
+    }
+  }
+
+  async function handleTestBinance() {
+    setTestingBinance(true);
+    setMessage({ type: '', text: '' });
+    try {
+      const res = await testBinanceApiConnection();
+      setMessage({ type: 'success', text: res.message });
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    } finally {
+      setTestingBinance(false);
+    }
+  }
+
+  async function handleReverifyTx(txId) {
+    setMessage({ type: '', text: '' });
+    try {
+      const res = await reverifyTransactionApi(txId);
+      setMessage({
+        type: res.verified ? 'success' : 'error',
+        text: res.message,
+      });
+      await Promise.all([loadTransactions(), loadProfiles()]);
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    }
+  }
+
+  async function handleManualTxStatus(txId, status) {
+    try {
+      await updateTransactionStatusApi(txId, status);
+      setMessage({
+        type: 'success',
+        text:
+          status === 'verified'
+            ? 'Transaction approved and VIP activated!'
+            : 'Transaction marked as rejected.',
+      });
+      await Promise.all([loadTransactions(), loadProfiles()]);
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    }
+  }
+
+  function handleCopyTx(txid) {
+    navigator.clipboard?.writeText(txid);
+    setCopiedTx(txid);
+    setTimeout(() => setCopiedTx(''), 1800);
+  }
+
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
-            Admin Control Panel
-          </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Publish Free or VIP methods with video tutorials and manage Telegram VIP members.
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
+      {/* Header */}
+      <div className="mb-6">
+        <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
+          Admin Control Panel
+        </h1>
+        <p className="mt-1 text-sm text-slate-400">
+          Manage Free & VIP methods, inspect Free vs Paid users, configure Binance API & Crypto addresses, and review deposits.
+        </p>
+      </div>
+
+      {/* Live Analytics Cards (Total Users, Free Users, Paid VIP Users, Revenue) */}
+      <div className="mb-7 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="glass-panel rounded-2xl p-4">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Total Users</span>
+            <Users className="h-4 w-4 text-gold-400" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-extrabold text-white sm:text-3xl">
+            {liveUserCounts.total}
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-white/10 bg-obsidian-900 p-1">
-          <button
-            onClick={() => setActiveTab('methods')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
-              activeTab === 'methods'
-                ? 'bg-gold-400 text-obsidian-950'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            <FileText className="h-4 w-4" />
-            <span>Methods & Videos ({methods.length})</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('members')}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
-              activeTab === 'members'
-                ? 'bg-gold-400 text-obsidian-950'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            <Users className="h-4 w-4" />
-            <span>Telegram VIP Members</span>
-          </button>
+        <div className="glass-panel rounded-2xl p-4">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Paid / VIP Users</span>
+            <UserCheck className="h-4 w-4 text-emerald-400" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-extrabold text-emerald-300 sm:text-3xl">
+            {liveUserCounts.paid}
+          </p>
         </div>
+
+        <div className="glass-panel rounded-2xl p-4">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Free Users</span>
+            <UserX className="h-4 w-4 text-slate-400" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-extrabold text-slate-200 sm:text-3xl">
+            {liveUserCounts.free}
+          </p>
+        </div>
+
+        <div className="glass-panel rounded-2xl p-4">
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span>Verified Deposits</span>
+            <DollarSign className="h-4 w-4 text-gold-400" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-extrabold text-gold-300 sm:text-3xl">
+            ${stats.total_revenue_usd || 0}
+          </p>
+        </div>
+      </div>
+
+      {/* Scrollable Tabs Bar */}
+      <div className="no-scrollbar mb-6 flex gap-2 overflow-x-auto pb-1">
+        {[
+          { id: 'methods', label: `Methods (${methods.length})`, icon: FileText },
+          { id: 'members', label: `Users (${liveUserCounts.total})`, icon: Users },
+          { id: 'transactions', label: `Transactions (${transactions.length})`, icon: Receipt },
+          { id: 'payments', label: 'Payment & Binance API', icon: Wallet },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition sm:text-sm ${
+                activeTab === tab.id
+                  ? 'bg-gold-400 text-obsidian-950 shadow-gold'
+                  : 'border border-white/10 bg-obsidian-900 text-slate-300 hover:border-gold-400/40 hover:text-white'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {message.text && (
         <div
-          className={`mb-6 flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${
+          className={`mb-6 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
             message.type === 'error'
               ? 'border-red-500/30 bg-red-500/10 text-red-300'
               : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
           }`}
         >
           <div className="flex items-center gap-2">
-            {message.type === 'success' && <CheckCircle2 className="h-4 w-4" />}
+            {message.type === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0" />}
             <span>{message.text}</span>
           </div>
           <button onClick={() => setMessage({ type: '', text: '' })}>
@@ -355,12 +577,13 @@ export default function AdminPanel({
         </div>
       )}
 
-      {activeTab === 'methods' ? (
+      {/* TAB 1: METHODS */}
+      {activeTab === 'methods' && (
         <div className="grid gap-8 lg:grid-cols-12">
           <div className="lg:col-span-7">
             <form
               onSubmit={handleSubmit}
-              className="glass-panel rounded-2xl p-6 shadow-card"
+              className="glass-panel rounded-2xl p-5 shadow-card sm:p-6"
             >
               <div className="mb-5 flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-lg font-bold text-white">
@@ -387,9 +610,7 @@ export default function AdminPanel({
                     type="text"
                     required
                     value={form.title}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, title: e.target.value }))
-                    }
+                    onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
                     placeholder="e.g. High-Converting Organic Traffic Blueprint"
                     className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
                   />
@@ -402,35 +623,27 @@ export default function AdminPanel({
                   <div className="grid grid-cols-2 gap-3">
                     <button
                       type="button"
-                      onClick={() =>
-                        setForm((prev) => ({ ...prev, access_tier: 'free' }))
-                      }
-                      className={`rounded-xl border px-4 py-3 text-left transition ${
+                      onClick={() => setForm((p) => ({ ...p, access_tier: 'free' }))}
+                      className={`rounded-xl border px-3.5 py-3 text-left transition ${
                         form.access_tier === 'free'
                           ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
                           : 'border-white/10 bg-obsidian-900 text-slate-400 hover:border-white/20'
                       }`}
                     >
                       <p className="text-sm font-bold">Free Plan ($0)</p>
-                      <p className="mt-0.5 text-[11px] opacity-80">
-                        Open to all users for free
-                      </p>
+                      <p className="mt-0.5 text-[11px] opacity-80">Open to all users</p>
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        setForm((prev) => ({ ...prev, access_tier: 'vip' }))
-                      }
-                      className={`rounded-xl border px-4 py-3 text-left transition ${
+                      onClick={() => setForm((p) => ({ ...p, access_tier: 'vip' }))}
+                      className={`rounded-xl border px-3.5 py-3 text-left transition ${
                         form.access_tier !== 'free'
                           ? 'border-gold-400/60 bg-gold-400/15 text-gold-200'
                           : 'border-white/10 bg-obsidian-900 text-slate-400 hover:border-white/20'
                       }`}
                     >
                       <p className="text-sm font-bold">VIP Paid Plan ($20)</p>
-                      <p className="mt-0.5 text-[11px] opacity-80">
-                        Exclusive for VIP Lifetime members
-                      </p>
+                      <p className="mt-0.5 text-[11px] opacity-80">Paid VIP only</p>
                     </button>
                   </div>
                 </div>
@@ -442,9 +655,7 @@ export default function AdminPanel({
                     </label>
                     <select
                       value={form.category}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, category: e.target.value }))
-                      }
+                      onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
                       className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white outline-none focus:border-gold-400/60"
                     >
                       {CATEGORIES.map((c) => (
@@ -462,10 +673,8 @@ export default function AdminPanel({
                     <input
                       type="text"
                       value={form.summary}
-                      onChange={(e) =>
-                        setForm((prev) => ({ ...prev, summary: e.target.value }))
-                      }
-                      placeholder="1-line teaser of this method"
+                      onChange={(e) => setForm((p) => ({ ...p, summary: e.target.value }))}
+                      placeholder="1-line teaser"
                       className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
                     />
                   </div>
@@ -479,9 +688,7 @@ export default function AdminPanel({
                     required
                     rows={8}
                     value={form.content}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, content: e.target.value }))
-                    }
+                    onChange={(e) => setForm((p) => ({ ...p, content: e.target.value }))}
                     placeholder="Write the complete step-by-step method here..."
                     className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-3 text-sm leading-relaxed text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
                   />
@@ -507,9 +714,7 @@ export default function AdminPanel({
                   <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-white/10 bg-obsidian-950/70 px-4 py-5 text-center transition hover:border-gold-400/40">
                     <Upload className="mb-2 h-6 w-6 text-gold-400" />
                     <span className="text-sm font-medium text-white">
-                      {videoFile
-                        ? videoFile.name
-                        : 'Select video file from your device'}
+                      {videoFile ? videoFile.name : 'Select video file from your device'}
                     </span>
                     <span className="mt-1 text-xs text-slate-400">
                       {videoFile
@@ -534,10 +739,7 @@ export default function AdminPanel({
                       value={form.video_url}
                       onChange={(e) => {
                         setVideoFile(null);
-                        setForm((prev) => ({
-                          ...prev,
-                          video_url: e.target.value,
-                        }));
+                        setForm((p) => ({ ...p, video_url: e.target.value }));
                         setVideoPreviewUrl(e.target.value);
                       }}
                       placeholder="https://..."
@@ -561,10 +763,7 @@ export default function AdminPanel({
                     type="checkbox"
                     checked={form.is_published}
                     onChange={(e) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        is_published: e.target.checked,
-                      }))
+                      setForm((p) => ({ ...p, is_published: e.target.checked }))
                     }
                     className="h-4 w-4 rounded accent-gold-400"
                   />
@@ -578,8 +777,7 @@ export default function AdminPanel({
                 >
                   {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>
-                    {uploadStatus ||
-                      (editingId ? 'Save Changes' : 'Publish Method')}
+                    {uploadStatus || (editingId ? 'Save Changes' : 'Publish Method')}
                   </span>
                 </button>
               </div>
@@ -655,26 +853,58 @@ export default function AdminPanel({
             </div>
           </div>
         </div>
-      ) : (
+      )}
+
+      {/* TAB 2: USERS (FREE VS PAID VIP FILTER) */}
+      {activeTab === 'members' && (
         <div className="glass-panel overflow-hidden rounded-2xl shadow-card">
-          <div className="border-b border-white/10 p-5">
-            <h2 className="text-base font-bold text-white">
-              Manage Telegram VIP Members
-            </h2>
-            <p className="mt-1 text-xs text-slate-400">
-              Activating VIP automatically sends a confirmation message to the member on Telegram!
-            </p>
+          <div className="flex flex-col gap-4 border-b border-white/10 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { id: 'all', label: `All (${liveUserCounts.total})` },
+                { id: 'paid', label: `Paid / VIP (${liveUserCounts.paid})` },
+                { id: 'free', label: `Free (${liveUserCounts.free})` },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setMemberFilter(f.id)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    memberFilter === f.id
+                      ? f.id === 'paid'
+                        ? 'bg-emerald-500 text-obsidian-950'
+                        : 'bg-gold-400 text-obsidian-950'
+                      : 'border border-white/10 bg-obsidian-900 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+              <input
+                type="text"
+                value={memberSearch}
+                onChange={(e) => setMemberSearch(e.target.value)}
+                placeholder="Search name, @username, ID..."
+                className="w-full rounded-xl border border-white/10 bg-obsidian-900 py-2 pl-9 pr-3 text-xs text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
+              />
+            </div>
           </div>
 
           {loadingProfiles ? (
             <div className="flex items-center justify-center py-14 text-slate-400">
               <Loader2 className="h-6 w-6 animate-spin text-gold-400" />
             </div>
+          ) : filteredMembers.length === 0 ? (
+            <p className="py-12 text-center text-sm text-slate-400">
+              No users match this filter.
+            </p>
           ) : (
             <>
-              {/* Mobile Cards (< md) */}
               <div className="divide-y divide-white/10 md:hidden">
-                {profiles.map((p) => (
+                {filteredMembers.map((p) => (
                   <div key={p.id} className="space-y-3 p-4">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
@@ -685,14 +915,14 @@ export default function AdminPanel({
                           </p>
                           <p className="truncate text-xs text-slate-400">
                             {p.telegram_username ? `@${p.telegram_username}` : ''}{' '}
-                            {p.telegram_id ? `(ID: ${p.telegram_id})` : p.email}
+                            {p.telegram_id ? `(ID: ${p.telegram_id})` : ''}
                           </p>
                         </div>
                       </div>
                       {p.is_premium || p.role === 'admin' ? (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
                           <Crown className="h-3 w-3" />
-                          VIP
+                          Paid VIP
                         </span>
                       ) : (
                         <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] text-slate-400">
@@ -717,19 +947,18 @@ export default function AdminPanel({
                 ))}
               </div>
 
-              {/* Desktop Table (md+) */}
               <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-white/10 bg-obsidian-900/70 text-xs text-slate-400">
                     <tr>
                       <th className="px-5 py-3.5">Telegram Member</th>
                       <th className="px-5 py-3.5">Role</th>
-                      <th className="px-5 py-3.5">Status</th>
+                      <th className="px-5 py-3.5">Plan</th>
                       <th className="px-5 py-3.5 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/5">
-                    {profiles.map((p) => (
+                    {filteredMembers.map((p) => (
                       <tr key={p.id} className="hover:bg-white/[0.02]">
                         <td className="px-5 py-4">
                           <div className="flex items-center gap-3">
@@ -740,7 +969,7 @@ export default function AdminPanel({
                               </p>
                               <p className="text-xs text-slate-400">
                                 {p.telegram_username ? `@${p.telegram_username}` : ''}{' '}
-                                {p.telegram_id ? `(ID: ${p.telegram_id})` : p.email}
+                                {p.telegram_id ? `(ID: ${p.telegram_id})` : ''}
                               </p>
                             </div>
                           </div>
@@ -754,19 +983,17 @@ export default function AdminPanel({
                           {p.is_premium || p.role === 'admin' ? (
                             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
                               <Crown className="h-3 w-3" />
-                              VIP Lifetime
+                              Paid VIP
                             </span>
                           ) : (
                             <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-slate-400">
-                              Free
+                              Free User
                             </span>
                           )}
                         </td>
                         <td className="px-5 py-4 text-right">
                           {p.role === 'admin' ? (
-                            <span className="text-xs text-slate-500">
-                              Permanent Admin
-                            </span>
+                            <span className="text-xs text-slate-500">Permanent Admin</span>
                           ) : (
                             <button
                               onClick={() => handleTogglePremium(p)}
@@ -786,6 +1013,292 @@ export default function AdminPanel({
                 </table>
               </div>
             </>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: TRANSACTIONS */}
+      {activeTab === 'transactions' && (
+        <div className="glass-panel overflow-hidden rounded-2xl shadow-card">
+          <div className="flex items-center justify-between border-b border-white/10 p-5">
+            <div>
+              <h2 className="text-base font-bold text-white">
+                Crypto Deposit Transactions
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                All Binance Auto-Verified and Pending user deposits are logged here permanently.
+              </p>
+            </div>
+            <button
+              onClick={loadTransactions}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-obsidian-900 px-3 py-2 text-xs font-semibold text-slate-300 hover:border-gold-400/40 hover:text-white"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+          </div>
+
+          {loadingTx ? (
+            <div className="flex items-center justify-center py-14 text-slate-400">
+              <Loader2 className="h-6 w-6 animate-spin text-gold-400" />
+            </div>
+          ) : transactions.length === 0 ? (
+            <p className="py-14 text-center text-sm text-slate-400">
+              No crypto deposit transactions submitted yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-white/10">
+              {transactions.map((tx) => (
+                <div
+                  key={tx.id}
+                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+                >
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          tx.status === 'verified'
+                            ? 'border border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                            : tx.status === 'rejected'
+                            ? 'border border-red-400/40 bg-red-500/15 text-red-300'
+                            : 'border border-amber-400/40 bg-amber-500/15 text-amber-300'
+                        }`}
+                      >
+                        {tx.status === 'verified'
+                          ? tx.verification_method === 'binance_auto'
+                            ? 'AUTO-VERIFIED (BINANCE)'
+                            : 'APPROVED'
+                          : tx.status.toUpperCase()}
+                      </span>
+                      <span className="rounded bg-gold-400/15 px-2 py-0.5 text-[11px] font-bold text-gold-300">
+                        ${tx.amount} {tx.coin} ({tx.network})
+                      </span>
+                      <span className="text-xs font-semibold text-white">
+                        {tx.full_name}
+                        {tx.telegram_username ? ` (@${tx.telegram_username})` : ''}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 text-xs text-slate-400">
+                      <span className="truncate font-mono text-[11px] text-slate-300">
+                        TxID: {tx.txid}
+                      </span>
+                      <button
+                        onClick={() => handleCopyTx(tx.txid)}
+                        className="shrink-0 rounded bg-white/5 p-1 text-slate-400 hover:text-white"
+                      >
+                        {copiedTx === tx.txid ? (
+                          <Check className="h-3 w-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
+
+                    {tx.binance_note && (
+                      <p className="text-[11px] text-slate-400">{tx.binance_note}</p>
+                    )}
+                    <p className="text-[10px] text-slate-500">
+                      {new Date(tx.created_at).toLocaleString()}
+                    </p>
+                  </div>
+
+                  {tx.status === 'pending' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => handleReverifyTx(tx.id)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-gold-400/40 bg-gold-400/10 px-3 py-2 text-xs font-bold text-gold-300 hover:bg-gold-400/20"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Re-Verify Binance
+                      </button>
+                      <button
+                        onClick={() => handleManualTxStatus(tx.id, 'verified')}
+                        className="rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/30"
+                      >
+                        Approve VIP
+                      </button>
+                      <button
+                        onClick={() => handleManualTxStatus(tx.id, 'rejected')}
+                        className="rounded-xl bg-red-500/15 px-3 py-2 text-xs font-bold text-red-300 hover:bg-red-500/25"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: PAYMENT ADDRESSES & BINANCE API SETTINGS */}
+      {activeTab === 'payments' && (
+        <div className="glass-panel rounded-2xl p-5 shadow-card sm:p-7">
+          <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-white">
+                Crypto Deposit Addresses & Binance Auto-Verify API
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Add your Binance USDT deposit addresses (BEP20, TRC20, ERC20) and Read-Only Binance API keys for automatic deposit verification.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={testingBinance || isDemoMode}
+              onClick={handleTestBinance}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-gold-400/40 bg-gold-400/10 px-4 py-2.5 text-xs font-bold text-gold-300 transition hover:bg-gold-400/20 disabled:opacity-50"
+            >
+              {testingBinance ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="h-4 w-4" />
+              )}
+              <span>Test Binance API Connection</span>
+            </button>
+          </div>
+
+          {loadingPaySettings ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-6 w-6 animate-spin text-gold-400" />
+            </div>
+          ) : (
+            <form onSubmit={handleSavePaymentSettings} className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                    VIP Lifetime Price (USDT)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="1"
+                    value={payForm.vip_price_usd}
+                    onChange={(e) =>
+                      setPayForm((p) => ({ ...p, vip_price_usd: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white outline-none focus:border-gold-400/60"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-4 rounded-2xl border border-white/10 bg-obsidian-900/60 p-4 sm:p-5">
+                <h3 className="text-sm font-bold text-gold-300">
+                  USDT Deposit Wallet Addresses
+                </h3>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                    Binance BEP20 (BNB Smart Chain) Address
+                  </label>
+                  <input
+                    type="text"
+                    value={payForm.bep20_address}
+                    onChange={(e) =>
+                      setPayForm((p) => ({ ...p, bep20_address: e.target.value }))
+                    }
+                    placeholder="0x..."
+                    className="w-full rounded-xl border border-white/10 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                    TRC20 (TRON Network) Address
+                  </label>
+                  <input
+                    type="text"
+                    value={payForm.trc20_address}
+                    onChange={(e) =>
+                      setPayForm((p) => ({ ...p, trc20_address: e.target.value }))
+                    }
+                    placeholder="T..."
+                    className="w-full rounded-xl border border-white/10 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                    ERC20 (Ethereum Network) Address
+                  </label>
+                  <input
+                    type="text"
+                    value={payForm.erc20_address}
+                    onChange={(e) =>
+                      setPayForm((p) => ({ ...p, erc20_address: e.target.value }))
+                    }
+                    placeholder="0x..."
+                    className="w-full rounded-xl border border-white/10 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-4 rounded-2xl border border-gold-400/25 bg-obsidian-900/60 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-gold-300">
+                    Binance API Credentials (Auto Deposit Verification)
+                  </h3>
+                  {payForm.has_binance_api_key && payForm.has_binance_api_secret && (
+                    <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                      API Configured ({payForm.binance_api_key_masked})
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-400">
+                  In Binance → API Management, create a System-Generated API Key with only <b>"Enable Reading"</b> checked (do NOT enable Withdrawals or Trading).
+                </p>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                    Binance API Key {payForm.has_binance_api_key ? '(leave blank to keep current)' : ''}
+                  </label>
+                  <input
+                    type="text"
+                    value={payForm.binance_api_key}
+                    onChange={(e) =>
+                      setPayForm((p) => ({ ...p, binance_api_key: e.target.value }))
+                    }
+                    placeholder={
+                      payForm.has_binance_api_key
+                        ? payForm.binance_api_key_masked
+                        : 'Paste your Binance API Key'
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                    Binance API Secret {payForm.has_binance_api_secret ? '(leave blank to keep current)' : ''}
+                  </label>
+                  <input
+                    type="password"
+                    value={payForm.binance_api_secret}
+                    onChange={(e) =>
+                      setPayForm((p) => ({ ...p, binance_api_secret: e.target.value }))
+                    }
+                    placeholder={
+                      payForm.has_binance_api_secret
+                        ? '••••••••••••••••••••••••'
+                        : 'Paste your Binance API Secret'
+                    }
+                    className="w-full rounded-xl border border-white/10 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingPaySettings}
+                className="gold-btn flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm shadow-gold disabled:opacity-60"
+              >
+                {savingPaySettings && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>Save Payment Addresses & Binance API</span>
+              </button>
+            </form>
           )}
         </div>
       )}

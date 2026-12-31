@@ -2144,8 +2144,8 @@ function injectOpenGraph(html, { title, description, url, imageUrl }) {
     <meta property="og:title" content="${safeTitle}" />
     <meta property="og:description" content="${safeDesc}" />
     <meta property="og:image" content="${safeImg}" />
-    <meta property="og:image:width" content="640" />
-    <meta property="og:image:height" content="640" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="800" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${safeTitle}" />
     <meta name="twitter:description" content="${safeDesc}" />
@@ -2174,7 +2174,7 @@ app.get('/invite/:code', async (req, res) => {
       title: `🎁 You're Invited to Nexvora VIP — Instant Lifetime Access!`,
       description: `👑 ${label} • Tap this invite link & Login with Telegram to automatically activate your Nexvora VIP Lifetime Membership!`,
       url: `${baseUrl}/invite/${encodeURIComponent(req.params.code)}`,
-      imageUrl: `${baseUrl}/nexvora-logo.jpg`,
+      imageUrl: `${baseUrl}/nexvora-preview.jpg`,
     });
     res.send(out);
   } catch {
@@ -2205,7 +2205,7 @@ app.get('/method/:id', async (req, res) => {
               ? '🎬 Includes Exclusive HD Video Walkthrough & Step-by-Step Guide on Nexvora VIP!'
               : '✅ Tested & Working Step-by-Step Method on Nexvora VIP!'),
           url: `${baseUrl}/method/${encodeURIComponent(req.params.id)}`,
-          imageUrl: `${baseUrl}/nexvora-logo.jpg`,
+          imageUrl: `${baseUrl}/nexvora-preview.jpg`,
         });
         return res.send(out);
       }
@@ -2236,7 +2236,7 @@ app.get('/pricing', async (req, res) => {
       title,
       description: desc,
       url: `${baseUrl}/pricing`,
-      imageUrl: `${baseUrl}/nexvora-logo.jpg`,
+      imageUrl: `${baseUrl}/nexvora-preview.jpg`,
     });
     res.send(out);
   } catch {

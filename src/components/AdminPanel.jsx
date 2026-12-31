@@ -211,6 +211,8 @@ export default function AdminPanel({
   });
   const [loadingPaySettings, setLoadingPaySettings] = useState(false);
   const [savingPaySettings, setSavingPaySettings] = useState(false);
+  const [savingField, setSavingField] = useState('');
+  const [savedField, setSavedField] = useState('');
   const [testingBinance, setTestingBinance] = useState(false);
 
   useEffect(() => {
@@ -572,6 +574,23 @@ export default function AdminPanel({
       setMessage({ type: 'error', text: 'Failed to save offer: ' + err.message });
     } finally {
       setSavingPaySettings(false);
+    }
+  }
+
+  async function handleSaveSingleAddress(fieldKey, label) {
+    setSavingField(fieldKey);
+    setMessage({ type: '', text: '' });
+    try {
+      if (!isDemoMode) {
+        await saveAdminPaymentSettings({ [fieldKey]: payForm[fieldKey] });
+      }
+      setSavedField(fieldKey);
+      setMessage({ type: 'success', text: `${label} saved!` });
+      setTimeout(() => setSavedField(''), 2000);
+    } catch (err) {
+      setMessage({ type: 'error', text: `Failed to save ${label}: ${err.message}` });
+    } finally {
+      setSavingField('');
     }
   }
 
@@ -2240,18 +2259,39 @@ export default function AdminPanel({
                           <BnbLogo className="h-5 w-5" />
                           <span>Binance Pay ID (0% Fee • Instant Auto-Verify)</span>
                         </label>
-                        <input
-                          type="text"
-                          value={payForm.binance_pay_id}
-                          onChange={(e) =>
-                            setPayForm((p) => ({
-                              ...p,
-                              binance_pay_id: e.target.value,
-                            }))
-                          }
-                          placeholder="e.g. 523489012"
-                          className="w-full rounded-xl border border-[#F3BA2F]/35 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#F3BA2F]"
-                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={payForm.binance_pay_id}
+                            onChange={(e) =>
+                              setPayForm((p) => ({
+                                ...p,
+                                binance_pay_id: e.target.value,
+                              }))
+                            }
+                            placeholder="e.g. 523489012"
+                            className="w-full rounded-xl border border-[#F3BA2F]/35 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#F3BA2F]"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingField === 'binance_pay_id'}
+                            onClick={() =>
+                              handleSaveSingleAddress('binance_pay_id', 'Binance Pay ID')
+                            }
+                            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#F3BA2F]/50 bg-[#F3BA2F]/15 px-3.5 py-2.5 text-xs font-bold text-[#F3BA2F] transition hover:bg-[#F3BA2F] hover:text-obsidian-950 disabled:opacity-50"
+                          >
+                            {savingField === 'binance_pay_id' ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : savedField === 'binance_pay_id' ? (
+                              <>
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Saved</span>
+                              </>
+                            ) : (
+                              <span>Save</span>
+                            )}
+                          </button>
+                        </div>
                       </div>
 
                       <div>
@@ -2259,18 +2299,39 @@ export default function AdminPanel({
                           <BnbLogo className="h-5 w-5" />
                           <span>Binance BEP20 (BNB Smart Chain) Address</span>
                         </label>
-                        <input
-                          type="text"
-                          value={payForm.bep20_address}
-                          onChange={(e) =>
-                            setPayForm((p) => ({
-                              ...p,
-                              bep20_address: e.target.value,
-                            }))
-                          }
-                          placeholder="0x..."
-                          className="w-full rounded-xl border border-white/10 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#F3BA2F]/70"
-                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={payForm.bep20_address}
+                            onChange={(e) =>
+                              setPayForm((p) => ({
+                                ...p,
+                                bep20_address: e.target.value,
+                              }))
+                            }
+                            placeholder="0x..."
+                            className="w-full rounded-xl border border-white/10 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#F3BA2F]/70"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingField === 'bep20_address'}
+                            onClick={() =>
+                              handleSaveSingleAddress('bep20_address', 'BEP20 Address')
+                            }
+                            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-gold-400/40 bg-gold-400/15 px-3.5 py-2.5 text-xs font-bold text-gold-200 transition hover:bg-gold-400 hover:text-obsidian-950 disabled:opacity-50"
+                          >
+                            {savingField === 'bep20_address' ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : savedField === 'bep20_address' ? (
+                              <>
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Saved</span>
+                              </>
+                            ) : (
+                              <span>Save</span>
+                            )}
+                          </button>
+                        </div>
                       </div>
 
                       <div>
@@ -2278,18 +2339,39 @@ export default function AdminPanel({
                           <TronLogo className="h-5 w-5" />
                           <span>TRC20 (TRON Network) Address</span>
                         </label>
-                        <input
-                          type="text"
-                          value={payForm.trc20_address}
-                          onChange={(e) =>
-                            setPayForm((p) => ({
-                              ...p,
-                              trc20_address: e.target.value,
-                            }))
-                          }
-                          placeholder="T..."
-                          className="w-full rounded-xl border border-white/10 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#EF0027]/70"
-                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={payForm.trc20_address}
+                            onChange={(e) =>
+                              setPayForm((p) => ({
+                                ...p,
+                                trc20_address: e.target.value,
+                              }))
+                            }
+                            placeholder="T..."
+                            className="w-full rounded-xl border border-white/10 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#EF0027]/70"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingField === 'trc20_address'}
+                            onClick={() =>
+                              handleSaveSingleAddress('trc20_address', 'TRC20 Address')
+                            }
+                            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-gold-400/40 bg-gold-400/15 px-3.5 py-2.5 text-xs font-bold text-gold-200 transition hover:bg-gold-400 hover:text-obsidian-950 disabled:opacity-50"
+                          >
+                            {savingField === 'trc20_address' ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : savedField === 'trc20_address' ? (
+                              <>
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Saved</span>
+                              </>
+                            ) : (
+                              <span>Save</span>
+                            )}
+                          </button>
+                        </div>
                       </div>
 
                       <div>
@@ -2297,18 +2379,39 @@ export default function AdminPanel({
                           <EthLogo className="h-5 w-5" />
                           <span>ERC20 (Ethereum Network) Address</span>
                         </label>
-                        <input
-                          type="text"
-                          value={payForm.erc20_address}
-                          onChange={(e) =>
-                            setPayForm((p) => ({
-                              ...p,
-                              erc20_address: e.target.value,
-                            }))
-                          }
-                          placeholder="0x..."
-                          className="w-full rounded-xl border border-white/10 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#627EEA]/70"
-                        />
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={payForm.erc20_address}
+                            onChange={(e) =>
+                              setPayForm((p) => ({
+                                ...p,
+                                erc20_address: e.target.value,
+                              }))
+                            }
+                            placeholder="0x..."
+                            className="w-full rounded-xl border border-white/10 bg-obsidian-950 px-4 py-2.5 font-mono text-xs text-white placeholder-slate-500 outline-none focus:border-[#627EEA]/70"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingField === 'erc20_address'}
+                            onClick={() =>
+                              handleSaveSingleAddress('erc20_address', 'ERC20 Address')
+                            }
+                            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-gold-400/40 bg-gold-400/15 px-3.5 py-2.5 text-xs font-bold text-gold-200 transition hover:bg-gold-400 hover:text-obsidian-950 disabled:opacity-50"
+                          >
+                            {savingField === 'erc20_address' ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : savedField === 'erc20_address' ? (
+                              <>
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Saved</span>
+                              </>
+                            ) : (
+                              <span>Save</span>
+                            )}
+                          </button>
+                        </div>
                       </div>
                     </div>
 

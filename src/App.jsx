@@ -29,10 +29,12 @@ export default function App() {
   const [supportTelegram, setSupportTelegram] = useState(null);
 
   const [user, setUser] = useState(null);
-  const [demoRole, setDemoRole] = useState('admin');
+  const [demoRole, setDemoRole] = useState('vip');
   const [demoProfiles, setDemoProfiles] = useState(DEFAULT_DEMO_PROFILES);
 
-  const [activeView, setActiveView] = useState('vault');
+  const [activeView, setActiveView] = useState(() =>
+    window.location.pathname === '/admin' ? 'admin' : 'vault'
+  );
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [buyNowModalOpen, setBuyNowModalOpen] = useState(false);
   const [lockedMethod, setLockedMethod] = useState(null);
@@ -203,6 +205,7 @@ export default function App() {
             methods={methods}
             onMethodsChanged={handleMethodsChanged}
             onPreviewMethod={handleSelectMethod}
+            onBackToVault={() => setActiveView('vault')}
             isDemoMode={isDemoMode}
             demoProfiles={demoProfiles}
             onUpdateDemoProfiles={setDemoProfiles}
@@ -267,6 +270,9 @@ export default function App() {
         onClose={() => setAuthModalOpen(false)}
         onSuccess={(loggedInUser) => {
           setUser(loggedInUser);
+          if (loggedInUser?.role === 'admin') {
+            setActiveView('admin');
+          }
           loadMethods(false);
         }}
         t={t}

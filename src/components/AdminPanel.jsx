@@ -84,6 +84,7 @@ export default function AdminPanel({
   methods,
   onMethodsChanged,
   onPreviewMethod,
+  onBackToVault,
   isDemoMode,
   demoProfiles,
   onUpdateDemoProfiles,
@@ -481,13 +482,23 @@ export default function AdminPanel({
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
       {/* Header */}
-      <div className="mb-6">
-        <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
-          Admin Control Panel
-        </h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Manage Free & VIP methods, inspect Free vs Paid users, configure Binance API & Crypto addresses, and review deposits.
-        </p>
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-extrabold text-white sm:text-3xl">
+            Admin Control Panel
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Manage Free & VIP methods, inspect Free vs Paid users, configure Binance API & Crypto addresses, and review deposits.
+          </p>
+        </div>
+        {onBackToVault && (
+          <button
+            onClick={onBackToVault}
+            className="inline-flex shrink-0 items-center justify-center rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2 text-xs font-bold text-slate-300 transition hover:border-gold-400/40 hover:text-white"
+          >
+            ← View Member Vault
+          </button>
+        )}
       </div>
 
       {/* Live Analytics Cards (Total Users, Free Users, Paid VIP Users, Revenue) */}

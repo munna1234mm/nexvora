@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  ShieldCheck,
   LogOut,
   Send,
   LayoutGrid,
@@ -53,6 +52,12 @@ export default function Navbar({
   const isAdmin = user?.role === 'admin';
   const isPremium = Boolean(user?.is_premium || isAdmin);
 
+  function handleProfileClick() {
+    if (!isAdmin) return;
+    setActiveView(activeView === 'admin' ? 'vault' : 'admin');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-white/10 bg-obsidian-950/85 backdrop-blur-xl">
@@ -66,10 +71,10 @@ export default function Navbar({
               <span className="hidden text-gold-400/50 sm:inline">|</span>
               <div className="inline-flex items-center gap-1.5">
                 {[
-                  { id: 'admin', label: 'Admin' },
                   { id: 'vip', label: 'VIP' },
                   { id: 'free', label: 'Free' },
                   { id: 'guest', label: 'Guest' },
+                  { id: 'admin', label: 'Admin' },
                 ].map((item) => (
                   <button
                     key={item.id}
@@ -116,7 +121,7 @@ export default function Navbar({
             </div>
           </button>
 
-          {/* Desktop Navigation (hidden on small mobile, shown md+) */}
+          {/* Desktop Navigation — NO public Admin Panel button */}
           <nav className="hidden items-center gap-2 md:flex">
             <button
               onClick={() => setActiveView('vault')}
@@ -141,20 +146,6 @@ export default function Navbar({
               <Crown className="h-4 w-4 text-gold-400" />
               <span>{t.navPricing}</span>
             </button>
-
-            {isAdmin && (
-              <button
-                onClick={() => setActiveView('admin')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
-                  activeView === 'admin'
-                    ? 'border border-gold-400/40 bg-gold-400/15 text-gold-300'
-                    : 'text-slate-300 hover:bg-white/5 hover:text-gold-300'
-                }`}
-              >
-                <ShieldCheck className="h-4 w-4" />
-                <span>{t.navAdmin}</span>
-              </button>
-            )}
           </nav>
 
           {/* Right Side: Language Switcher + Telegram Profile / Login */}
@@ -181,9 +172,18 @@ export default function Navbar({
 
             {user ? (
               <div className="flex items-center gap-1.5 sm:gap-2">
-                <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-obsidian-850 px-2 py-1.5 sm:px-2.5">
+                <button
+                  type="button"
+                  onClick={handleProfileClick}
+                  title={isAdmin ? 'Open Admin Dashboard' : user.full_name}
+                  className={`flex items-center gap-2 rounded-xl border px-2 py-1.5 text-left transition sm:px-2.5 ${
+                    isAdmin
+                      ? 'cursor-pointer border-gold-400/40 bg-obsidian-850 hover:border-gold-400 hover:shadow-gold'
+                      : 'cursor-default border-white/10 bg-obsidian-850'
+                  }`}
+                >
                   <UserAvatar user={user} />
-                  <div className="max-w-[90px] text-left leading-tight sm:max-w-[140px]">
+                  <div className="max-w-[95px] leading-tight sm:max-w-[145px]">
                     <p className="truncate text-xs font-bold text-white">
                       {user.full_name}
                     </p>
@@ -203,7 +203,7 @@ export default function Navbar({
                         : t.roleFree}
                     </p>
                   </div>
-                </div>
+                </button>
 
                 {!isDemoMode && (
                   <button
@@ -229,9 +229,9 @@ export default function Navbar({
         </div>
       </header>
 
-      {/* Mobile Native-Style Bottom Navigation Bar (only on phones/tablets < md) */}
+      {/* Mobile Native-Style Bottom Navigation Bar — NO public Admin Panel button */}
       <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 bg-obsidian-950/95 px-2 py-2 backdrop-blur-xl md:hidden">
-        <div className="mx-auto flex max-w-md items-center justify-around gap-1">
+        <div className="mx-auto flex max-w-md items-center justify-around gap-2">
           <button
             onClick={() => {
               setActiveView('vault');
@@ -261,23 +261,6 @@ export default function Navbar({
             <Crown className="h-5 w-5" />
             <span>{t.navPricing}</span>
           </button>
-
-          {isAdmin && (
-            <button
-              onClick={() => {
-                setActiveView('admin');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`flex flex-1 flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition ${
-                activeView === 'admin'
-                  ? 'bg-gold-400/15 text-gold-300'
-                  : 'text-slate-400'
-              }`}
-            >
-              <ShieldCheck className="h-5 w-5" />
-              <span>{t.navAdmin}</span>
-            </button>
-          )}
         </div>
       </nav>
     </>

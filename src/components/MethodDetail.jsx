@@ -164,7 +164,7 @@ export default function MethodDetail({ method, loading, onBack, t }) {
             </button>
           </div>
 
-          <div className="whitespace-pre-line rounded-2xl border border-white/5 bg-obsidian-950/60 p-5 text-[15px] leading-8 text-slate-200 sm:p-6">
+          <div className="break-words whitespace-pre-line rounded-2xl border border-white/5 bg-obsidian-950/60 p-4 text-[15px] leading-8 text-slate-200 sm:p-6">
             {method.content}
           </div>
         </div>

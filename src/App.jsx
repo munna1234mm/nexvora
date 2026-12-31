@@ -180,7 +180,7 @@ export default function App() {
     (loadingDetail || selectedMethod?.access_tier === 'free' || isPremium);
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col pb-20 md:pb-0">
       <Navbar
         user={user}
         activeView={activeView}

@@ -671,73 +671,121 @@ export default function AdminPanel({
               <Loader2 className="h-6 w-6 animate-spin text-gold-400" />
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-white/10 bg-obsidian-900/70 text-xs text-slate-400">
-                  <tr>
-                    <th className="px-5 py-3.5">Telegram Member</th>
-                    <th className="px-5 py-3.5">Role</th>
-                    <th className="px-5 py-3.5">Status</th>
-                    <th className="px-5 py-3.5 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5">
-                  {profiles.map((p) => (
-                    <tr key={p.id} className="hover:bg-white/[0.02]">
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <MemberAvatar member={p} />
-                          <div>
-                            <p className="font-semibold text-white">
-                              {p.full_name || 'Unnamed User'}
-                            </p>
-                            <p className="text-xs text-slate-400">
-                              {p.telegram_username ? `@${p.telegram_username}` : ''}{' '}
-                              {p.telegram_id ? `(ID: ${p.telegram_id})` : p.email}
-                            </p>
-                          </div>
+            <>
+              {/* Mobile Cards (< md) */}
+              <div className="divide-y divide-white/10 md:hidden">
+                {profiles.map((p) => (
+                  <div key={p.id} className="space-y-3 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <MemberAvatar member={p} />
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-white">
+                            {p.full_name || 'Unnamed User'}
+                          </p>
+                          <p className="truncate text-xs text-slate-400">
+                            {p.telegram_username ? `@${p.telegram_username}` : ''}{' '}
+                            {p.telegram_id ? `(ID: ${p.telegram_id})` : p.email}
+                          </p>
                         </div>
-                      </td>
-                      <td className="px-5 py-4">
-                        <span className="rounded-md bg-white/5 px-2.5 py-1 text-xs capitalize text-slate-300">
-                          {p.role}
+                      </div>
+                      {p.is_premium || p.role === 'admin' ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                          <Crown className="h-3 w-3" />
+                          VIP
                         </span>
-                      </td>
-                      <td className="px-5 py-4">
-                        {p.is_premium || p.role === 'admin' ? (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
-                            <Crown className="h-3 w-3" />
-                            VIP Lifetime
-                          </span>
-                        ) : (
-                          <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-slate-400">
-                            Free
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-5 py-4 text-right">
-                        {p.role === 'admin' ? (
-                          <span className="text-xs text-slate-500">
-                            Permanent Admin
-                          </span>
-                        ) : (
-                          <button
-                            onClick={() => handleTogglePremium(p)}
-                            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
-                              p.is_premium
-                                ? 'border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20'
-                                : 'gold-btn'
-                            }`}
-                          >
-                            {p.is_premium ? 'Revoke VIP' : 'Activate VIP'}
-                          </button>
-                        )}
-                      </td>
+                      ) : (
+                        <span className="shrink-0 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] text-slate-400">
+                          Free
+                        </span>
+                      )}
+                    </div>
+
+                    {p.role !== 'admin' && (
+                      <button
+                        onClick={() => handleTogglePremium(p)}
+                        className={`w-full rounded-xl py-2.5 text-xs font-bold transition ${
+                          p.is_premium
+                            ? 'border border-red-500/30 bg-red-500/10 text-red-300'
+                            : 'gold-btn'
+                        }`}
+                      >
+                        {p.is_premium ? 'Revoke VIP' : 'Activate VIP'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table (md+) */}
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-white/10 bg-obsidian-900/70 text-xs text-slate-400">
+                    <tr>
+                      <th className="px-5 py-3.5">Telegram Member</th>
+                      <th className="px-5 py-3.5">Role</th>
+                      <th className="px-5 py-3.5">Status</th>
+                      <th className="px-5 py-3.5 text-right">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {profiles.map((p) => (
+                      <tr key={p.id} className="hover:bg-white/[0.02]">
+                        <td className="px-5 py-4">
+                          <div className="flex items-center gap-3">
+                            <MemberAvatar member={p} />
+                            <div>
+                              <p className="font-semibold text-white">
+                                {p.full_name || 'Unnamed User'}
+                              </p>
+                              <p className="text-xs text-slate-400">
+                                {p.telegram_username ? `@${p.telegram_username}` : ''}{' '}
+                                {p.telegram_id ? `(ID: ${p.telegram_id})` : p.email}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-5 py-4">
+                          <span className="rounded-md bg-white/5 px-2.5 py-1 text-xs capitalize text-slate-300">
+                            {p.role}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4">
+                          {p.is_premium || p.role === 'admin' ? (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+                              <Crown className="h-3 w-3" />
+                              VIP Lifetime
+                            </span>
+                          ) : (
+                            <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-slate-400">
+                              Free
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-4 text-right">
+                          {p.role === 'admin' ? (
+                            <span className="text-xs text-slate-500">
+                              Permanent Admin
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => handleTogglePremium(p)}
+                              className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                                p.is_premium
+                                  ? 'border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20'
+                                  : 'gold-btn'
+                              }`}
+                            >
+                              {p.is_premium ? 'Revoke VIP' : 'Activate VIP'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}

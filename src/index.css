@@ -5,6 +5,7 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    overflow-x: hidden;
   }
 
   body {
@@ -14,6 +15,8 @@
       radial-gradient(ellipse 55% 45% at 88% 15%, rgba(124, 58, 237, 0.14), transparent),
       radial-gradient(ellipse 50% 40% at 12% 35%, rgba(37, 99, 235, 0.1), transparent);
     min-height: 100vh;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -41,5 +44,13 @@
   .gold-btn:hover {
     filter: brightness(1.1);
     box-shadow: 0 0 30px -5px rgba(56, 189, 248, 0.65);
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
   }
 }

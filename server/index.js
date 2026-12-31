@@ -819,9 +819,115 @@ async function binanceSignedRequest(
   });
   const data = await res.json();
   if (!res.ok) {
+    if (res.status === 451 || String(data?.msg || '').includes('restricted location')) {
+      throw new Error(
+        'Render server is in a US region which Binance.com blocks (HTTP 451). Create/deploy your Render Web Service in the "Singapore" or "Frankfurt" region to unlock live Binance API balance & deposit sync! (Note: On-chain BEP20/TRC20/ERC20 auto-verification still works automatically.)'
+      );
+    }
     throw new Error(data?.msg || `Binance API error (${res.status})`);
   }
   return data;
+}
+
+// ============================================================
+// Direct On-Chain USDT Auto-Verification (Works in ALL Regions!)
+// ============================================================
+const USDT_CONTRACTS = {
+  BEP20: '0x55d398326f99059ff775485246999027b3197955', // BSC USDT (18 decimals)
+  ERC20: '0xdac17f958d2ee523a2206206994597c13d831ec7', // ETH USDT (6 decimals)
+  TRC20: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',          // TRON USDT (6 decimals)
+};
+const TRANSFER_TOPIC =
+  '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+
+async function verifyDepositOnChain({ network, txid, expectedAddress, minAmount }) {
+  if (!expectedAddress) {
+    return { verified: false, reason: `No ${network} deposit address configured.` };
+  }
+
+  if (network === 'TRC20') {
+    const cleanHash = txid.trim();
+    const res = await fetch(
+      `https://apilist.tronscanapi.com/api/transaction-info?hash=${encodeURIComponent(cleanHash)}`
+    );
+    if (!res.ok) return { verified: false, reason: 'Could not query TRON blockchain right now.' };
+    const data = await res.json();
+    if (!data || !data.hash) {
+      return { verified: false, pending: true, reason: 'TRC20 transaction not found on TRON yet. Wait 1 minute and try again.' };
+    }
+    if (!data.confirmed) {
+      return { verified: false, pending: true, reason: 'TRC20 transaction detected but awaiting confirmation.' };
+    }
+    const transfers = data.trc20TransferInfo || [];
+    const match = transfers.find(
+      (tr) =>
+        tr.contract_address === USDT_CONTRACTS.TRC20 &&
+        String(tr.to_address || '').toLowerCase() === expectedAddress.toLowerCase()
+    );
+    if (!match) {
+      return { verified: false, reason: 'TRC20 transaction does not send USDT to our official TRC20 address.' };
+    }
+    const decimals = Number(match.decimals ?? 6);
+    const amount = Number(match.amount_str || '0') / Math.pow(10, decimals);
+    if (amount < Number(minAmount) - 0.5) {
+      return { verified: false, amount, reason: `Insufficient USDT received ($${amount.toFixed(2)}; minimum required $${minAmount}).` };
+    }
+    return { verified: true, amount: Number(amount.toFixed(2)), coin: 'USDT', network: 'TRC20', source: 'onchain_tron' };
+  }
+
+  if (network === 'BEP20' || network === 'ERC20') {
+    const rpcUrl =
+      network === 'BEP20'
+        ? 'https://bsc-dataseed.binance.org'
+        : 'https://eth.llamarpc.com';
+    const contract = USDT_CONTRACTS[network];
+    const decimals = network === 'BEP20' ? 18 : 6;
+    const cleanHash = txid.trim().startsWith('0x') ? txid.trim() : `0x${txid.trim()}`;
+
+    const rpcRes = await fetch(rpcUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'eth_getTransactionReceipt',
+        params: [cleanHash],
+      }),
+    });
+    const rpcData = await rpcRes.json();
+    const receipt = rpcData?.result;
+    if (!receipt) {
+      return { verified: false, pending: true, reason: `${network} transaction not confirmed on-chain yet. Wait 1 minute and try again.` };
+    }
+    if (receipt.status !== '0x1') {
+      return { verified: false, reason: `${network} transaction failed on blockchain.` };
+    }
+
+    const expectedToTopic =
+      '0x000000000000000000000000' +
+      expectedAddress.toLowerCase().replace(/^0x/, '');
+
+    const log = (receipt.logs || []).find(
+      (l) =>
+        String(l.address || '').toLowerCase() === contract &&
+        Array.isArray(l.topics) &&
+        l.topics[0]?.toLowerCase() === TRANSFER_TOPIC &&
+        l.topics[2]?.toLowerCase() === expectedToTopic
+    );
+
+    if (!log) {
+      return { verified: false, reason: `Transaction does not contain a USDT transfer to our official ${network} address.` };
+    }
+
+    const rawBig = BigInt(log.data || '0x0');
+    const amount = Number(rawBig) / Math.pow(10, decimals);
+    if (amount < Number(minAmount) - 0.5) {
+      return { verified: false, amount, reason: `Insufficient USDT received ($${amount.toFixed(2)}; minimum required $${minAmount}).` };
+    }
+    return { verified: true, amount: Number(amount.toFixed(2)), coin: 'USDT', network, source: `onchain_${network.toLowerCase()}` };
+  }
+
+  return { verified: false, reason: 'Unsupported network.' };
 }
 
 async function binanceSignedGet(apiKey, apiSecret, endpointPath, params = {}) {
@@ -1090,7 +1196,10 @@ app.post('/api/payments/verify', optionalAuth, async (req, res) => {
       }
     }
 
-    // If Binance API is configured, attempt real live auto-verification
+    // 1. Try Binance Official API first (if configured)
+    let binanceFailedOrBlocked = false;
+    let lastNote = '';
+
     if (settings.binance_api_key && settings.binance_api_secret) {
       try {
         const result = await verifyDepositOnBinance({
@@ -1140,63 +1249,100 @@ app.post('/api/payments/verify', optionalAuth, async (req, res) => {
             transaction: txRows.rows[0],
           });
         }
-
-        // Not verified yet (pending or amount mismatch) -> record as pending
-        const txRows = await pool.query(
-          `insert into public.payment_transactions (user_id, network, coin, amount, txid, status, verification_method, binance_note)
-           values ($1, $2, 'USDT', $3, $4, 'pending', 'binance_auto', $5)
-           on conflict (txid) do update
-           set binance_note = excluded.binance_note
-           returning *`,
-          [req.user.id, network, result.amount || requiredAmount, txid, result.reason]
-        );
-
-        return res.json({
-          verified: false,
-          status: 'pending',
-          message: result.reason,
-          transaction: txRows.rows[0],
-        });
+        lastNote = result.reason || '';
       } catch (binanceErr) {
-        console.error('Binance API verification error:', binanceErr.message);
-        const txRows = await pool.query(
-          `insert into public.payment_transactions (user_id, network, coin, amount, txid, status, verification_method, binance_note)
-           values ($1, $2, 'USDT', $3, $4, 'pending', 'binance_auto', $5)
-           on conflict (txid) do update
-           set binance_note = excluded.binance_note
-           returning *`,
-          [
-            req.user.id,
-            network,
-            requiredAmount,
-            txid,
-            `Binance API check error: ${binanceErr.message}`,
-          ]
-        );
-        return res.json({
-          verified: false,
-          status: 'pending',
-          message:
-            'Your TxID has been recorded as Pending. Auto-verification could not reach Binance right now — Admin can verify or approve it shortly.',
-          transaction: txRows.rows[0],
+        console.error('Binance API check fallback -> on-chain:', binanceErr.message);
+        binanceFailedOrBlocked = true;
+        lastNote = binanceErr.message;
+      }
+    } else {
+      binanceFailedOrBlocked = true;
+    }
+
+    // 2. Direct On-Chain Auto-Verification (Works globally even if Binance API is geo-restricted!)
+    const expectedAddress =
+      network === 'BEP20'
+        ? settings.bep20_address
+        : network === 'TRC20'
+        ? settings.trc20_address
+        : settings.erc20_address;
+
+    if (expectedAddress) {
+      try {
+        const chainResult = await verifyDepositOnChain({
+          network,
+          txid,
+          expectedAddress,
+          minAmount: requiredAmount,
         });
+
+        if (chainResult.verified) {
+          const txRows = await pool.query(
+            `insert into public.payment_transactions (user_id, network, coin, amount, txid, status, verification_method, binance_note, verified_at)
+             values ($1, $2, 'USDT', $3, $4, 'verified', 'binance_auto', $5, now())
+             on conflict (txid) do update
+             set status = 'verified', amount = excluded.amount, verification_method = 'binance_auto',
+                 binance_note = excluded.binance_note, verified_at = now()
+             returning *`,
+            [
+              req.user.id,
+              network,
+              chainResult.amount,
+              txid,
+              `Auto-verified On-Chain (${network} • $${chainResult.amount} USDT)`,
+            ]
+          );
+
+          const userRows = await pool.query(
+            `update public.vip_users set is_premium = true, updated_at = now() where id = $1 returning *`,
+            [req.user.id]
+          );
+          const upgradedUser = formatUser(userRows.rows[0]);
+
+          await sendTelegramMessage(
+            upgradedUser.telegram_id,
+            `${TG_EMOJI.party} <b>PAYMENT AUTO-VERIFIED!</b> ${TG_EMOJI.check}\n\n` +
+              `${TG_EMOJI.diamond} Received: <b>$${chainResult.amount} USDT (${network})</b>\n` +
+              `${TG_EMOJI.crown} Your <b>Nexvora VIP Lifetime Membership</b> is now <b>ACTIVE</b>!\n\n` +
+              `${TG_EMOJI.rocket} All exclusive VIP methods & HD videos are now unlocked!`
+          );
+
+          return res.json({
+            verified: true,
+            status: 'verified',
+            message: `Payment of $${chainResult.amount} USDT auto-verified on ${network}! Your Lifetime VIP access is now active.`,
+            user: upgradedUser,
+            transaction: txRows.rows[0],
+          });
+        }
+        if (chainResult.reason) lastNote = chainResult.reason;
+      } catch (chainErr) {
+        console.error('On-chain verification error:', chainErr.message);
       }
     }
 
-    // Fallback if Admin hasn't added Binance API keys yet -> record as pending for Admin review
+    // Not confirmed yet -> save as pending
     const txRows = await pool.query(
       `insert into public.payment_transactions (user_id, network, coin, amount, txid, status, verification_method, binance_note)
-       values ($1, $2, 'USDT', $3, $4, 'pending', 'manual', 'Waiting for Admin approval (Binance API not configured yet)')
+       values ($1, $2, 'USDT', $3, $4, 'pending', $5, $6)
        on conflict (txid) do update set binance_note = excluded.binance_note
        returning *`,
-      [req.user.id, network, requiredAmount, txid]
+      [
+        req.user.id,
+        network,
+        requiredAmount,
+        txid,
+        binanceFailedOrBlocked ? 'onchain_auto' : 'binance_auto',
+        lastNote || 'Awaiting blockchain confirmation. Try verifying again in 1–2 minutes.',
+      ]
     );
 
     return res.json({
       verified: false,
       status: 'pending',
       message:
-        'Your deposit TxID has been submitted! Admin will verify and activate your VIP account shortly.',
+        lastNote ||
+        'Your deposit TxID has been recorded as Pending. Wait 1–2 minutes for blockchain confirmation and click Verify again.',
       transaction: txRows.rows[0],
     });
   } catch (err) {

@@ -67,19 +67,29 @@ export default function MethodList({
         <div className="pointer-events-none absolute -bottom-24 -left-20 h-56 w-56 rounded-full bg-gold-600/10 blur-3xl" />
 
         <div className="relative flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-          <div className="max-w-2xl">
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-gold-400/30 bg-gold-400/10 px-3.5 py-1 text-xs font-semibold text-gold-300">
-              <Crown className="h-3.5 w-3.5" />
-              <span>NEXVORA EXCLUSIVE VIP VAULT</span>
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+            <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl border border-gold-400/40 bg-obsidian-950 shadow-gold sm:h-28 sm:w-28">
+              <img
+                src="/nexvora-logo.jpg"
+                alt="Nexvora VIP Official Logo"
+                className="h-full w-full object-cover"
+              />
             </div>
-            <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">
-              প্রিমিয়াম <span className="gold-gradient-text">মেথড লাইব্রেরি</span>
-            </h1>
-            <p className="mt-3 text-sm leading-relaxed text-slate-300 sm:text-base">
-              যেকোনো মেথডের টাইটেলে ক্লিক করে সম্পূর্ণ ধাপে ধাপে বিস্তারিত গাইড
-              এবং এক্সক্লুসিভ ভিডিও টিউটোরিয়াল দেখুন। শুধুমাত্র প্রিমিয়াম VIP
-              সদস্যদের জন্য সংরক্ষিত।
-            </p>
+
+            <div className="max-w-xl">
+              <div className="mb-2.5 inline-flex items-center gap-2 rounded-full border border-gold-400/35 bg-gold-400/10 px-3.5 py-1 text-xs font-semibold text-gold-300">
+                <Crown className="h-3.5 w-3.5" />
+                <span>NEXVORA VIP — OFFICIAL VAULT</span>
+              </div>
+              <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">
+                Nexvora <span className="gold-gradient-text">VIP মেথড লাইব্রেরি</span>
+              </h1>
+              <p className="mt-2.5 text-sm leading-relaxed text-slate-300 sm:text-base">
+                যেকোনো মেথডের টাইটেলে ক্লিক করে সম্পূর্ণ ধাপে ধাপে বিস্তারিত গাইড
+                এবং এক্সক্লুসিভ ভিডিও টিউটোরিয়াল দেখুন। শুধুমাত্র প্রিমিয়াম VIP
+                সদস্যদের জন্য সংরক্ষিত।
+              </p>
+            </div>
           </div>
 
           <div className="flex shrink-0 flex-col gap-2.5 sm:items-end">

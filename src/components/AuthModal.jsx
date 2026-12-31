@@ -71,8 +71,12 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
         </button>
 
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-gold-300 to-gold-600 text-obsidian-950 shadow-gold">
-            <Crown className="h-6 w-6 stroke-[2.4]" />
+          <div className="mx-auto mb-3 h-16 w-16 overflow-hidden rounded-2xl border border-gold-400/40 bg-obsidian-950 shadow-gold">
+            <img
+              src="/nexvora-logo.jpg"
+              alt="Nexvora VIP"
+              className="h-full w-full object-cover"
+            />
           </div>
           <h2 className="text-xl font-bold text-white">
             {mode === 'login' ? 'Nexvora VIP লগইন' : 'নতুন অ্যাকাউন্ট তৈরি করুন'}

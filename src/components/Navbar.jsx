@@ -62,21 +62,25 @@ export default function Navbar({
         {/* Brand */}
         <button
           onClick={() => setActiveView('vault')}
-          className="group flex items-center gap-2.5 text-left"
+          className="group flex items-center gap-3 text-left"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-gold-300 via-gold-400 to-gold-600 text-obsidian-950 shadow-gold transition group-hover:scale-105">
-            <Crown className="h-5 w-5 stroke-[2.4]" />
+          <div className="relative h-11 w-11 overflow-hidden rounded-xl border border-gold-400/40 bg-obsidian-950 shadow-gold transition group-hover:scale-105">
+            <img
+              src="/nexvora-logo.jpg"
+              alt="Nexvora VIP Logo"
+              className="h-full w-full object-cover"
+            />
           </div>
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="font-display text-lg font-extrabold tracking-tight text-white">
+              <span className="gold-gradient-text font-display text-lg font-extrabold tracking-wider">
                 NEXVORA
               </span>
               <span className="rounded-md border border-gold-400/40 bg-gold-400/15 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-gold-300">
                 VIP
               </span>
             </div>
-            <p className="text-[11px] text-slate-400">প্রিমিয়াম মেথড ভল্ট</p>
+            <p className="text-[11px] text-slate-400">অফিশিয়াল প্রিমিয়াম মেথড ভল্ট</p>
           </div>
         </button>
 

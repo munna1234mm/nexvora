@@ -38,9 +38,12 @@ export default function App() {
   const [demoRole, setDemoRole] = useState('vip');
   const [demoProfiles, setDemoProfiles] = useState(DEFAULT_DEMO_PROFILES);
 
-  const [activeView, setActiveView] = useState(() =>
-    window.location.pathname === '/admin' ? 'admin' : 'vault'
-  );
+  const [activeView, setActiveView] = useState(() => {
+    const p = window.location.pathname;
+    if (p === '/pricing') return 'pricing';
+    if (p === '/admin') return 'admin';
+    return 'vault';
+  });
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [buyNowModalOpen, setBuyNowModalOpen] = useState(false);
   const [lockedMethod, setLockedMethod] = useState(null);
@@ -62,6 +65,46 @@ export default function App() {
     saveLang(nextLang);
   }
 
+  const goToView = useCallback((view, urlPath) => {
+    setActiveView(view);
+    if (view !== 'teaser') setSharedTeaserMethod(null);
+    const targetPath =
+      urlPath ??
+      (view === 'pricing'
+        ? '/pricing'
+        : view === 'admin'
+        ? '/admin'
+        : view === 'vault'
+        ? '/'
+        : null);
+    if (targetPath && window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Support browser Back / Forward buttons cleanly
+  useEffect(() => {
+    const handlePopState = () => {
+      const p = window.location.pathname;
+      if (p === '/pricing') {
+        setActiveView('pricing');
+      } else if (p === '/admin') {
+        setActiveView('admin');
+      } else if (p.startsWith('/method/')) {
+        const targetId = decodeURIComponent(p.replace('/method/', ''));
+        const existing = methods.find((m) => m.id === targetId);
+        if (existing) {
+          handleSelectMethod(existing);
+        }
+      } else {
+        setActiveView('vault');
+        setSharedTeaserMethod(null);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [methods]);
   const loadMethods = useCallback(
     async (demoOverride, silent = false) => {
       const useDemo = demoOverride ?? isDemoMode;
@@ -174,7 +217,8 @@ export default function App() {
             }
           }
 
-          const methodMatch = window.location.pathname.match(/^\/method\/([^/]+)$/);
+          const currentPath = window.location.pathname;
+          const methodMatch = currentPath.match(/^\/method\/([^/]+)$/);
           if (methodMatch) {
             const targetId = decodeURIComponent(methodMatch[1]);
             const canReadVip = Boolean(me?.is_premium || me?.role === 'admin');
@@ -191,8 +235,12 @@ export default function App() {
                 setActiveView('teaser');
               }
             }
-          } else if (me?.role === 'admin' && window.location.pathname === '/admin') {
-            setActiveView('admin');
+          } else if (currentPath === '/pricing') {
+            setActiveView('pricing');
+          } else if (currentPath === '/admin') {
+            setActiveView(me?.role === 'admin' ? 'admin' : 'vault');
+          } else {
+            setActiveView('vault');
           }
         }
       } catch {
@@ -266,12 +314,7 @@ export default function App() {
   }, [methods]);
 
   function navigateHome() {
-    setActiveView('vault');
-    setSharedTeaserMethod(null);
-    if (window.location.pathname !== '/') {
-      window.history.pushState({}, '', '/');
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    goToView('vault', '/');
   }
 
   async function handleSelectMethod(methodSummary) {
@@ -362,7 +405,7 @@ export default function App() {
       <Navbar
         user={user}
         activeView={activeView}
-        setActiveView={setActiveView}
+        setActiveView={(v) => goToView(v)}
         onOpenAuth={() => setAuthModalOpen(true)}
         onLogout={handleLogout}
         isDemoMode={isDemoMode}
@@ -400,7 +443,7 @@ export default function App() {
             methods={methods}
             onMethodsChanged={handleMethodsChanged}
             onPreviewMethod={handleSelectMethod}
-            onBackToVault={() => setActiveView('vault')}
+            onBackToVault={() => goToView('vault', '/')}
             isDemoMode={isDemoMode}
             demoProfiles={demoProfiles}
             onUpdateDemoProfiles={setDemoProfiles}
@@ -413,7 +456,7 @@ export default function App() {
             vipMethodCount={vipMethodCount}
             onOpenAuth={() => setAuthModalOpen(true)}
             onOpenBuyNow={() => setBuyNowModalOpen(true)}
-            onGoToVault={() => setActiveView('vault')}
+            onGoToVault={() => goToView('vault', '/')}
             t={t}
           />
         ) : activeView === 'teaser' && sharedTeaserMethod ? (
@@ -422,10 +465,7 @@ export default function App() {
             user={user}
             onOpenAuth={() => setAuthModalOpen(true)}
             onOpenBuyNow={() => setBuyNowModalOpen(true)}
-            onOpenPricing={() => {
-              setActiveView('pricing');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onOpenPricing={() => goToView('pricing', '/pricing')}
             onBackToVault={navigateHome}
             t={t}
           />
@@ -444,10 +484,7 @@ export default function App() {
             isAdmin={isAdmin}
             onSelectMethod={handleSelectMethod}
             onOpenAuth={() => setAuthModalOpen(true)}
-            onOpenPricing={() => {
-              setActiveView('pricing');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onOpenPricing={() => goToView('pricing', '/pricing')}
             user={user}
             t={t}
           />
@@ -503,7 +540,7 @@ export default function App() {
 
           setUser(activeUser);
           if (activeUser?.role === 'admin' && !sharedTeaserMethod) {
-            setActiveView('admin');
+            goToView('admin', '/admin');
           } else if (
             sharedTeaserMethod &&
             (sharedTeaserMethod.access_tier === 'free' ||
@@ -527,10 +564,7 @@ export default function App() {
         user={user}
         onClose={() => setLockedMethod(null)}
         onOpenAuth={() => setAuthModalOpen(true)}
-        onOpenPricing={() => {
-          setActiveView('pricing');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        onOpenPricing={() => goToView('pricing', '/pricing')}
         t={t}
       />
 

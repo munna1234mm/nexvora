@@ -98,7 +98,20 @@ export default function AdminPanel({
   demoProfiles,
   onUpdateDemoProfiles,
 }) {
-  const [activeTab, setActiveTab] = useState('methods'); // 'methods' | 'members' | 'transactions' | 'payments'
+  const [activeTab, setActiveTab] = useState(() => {
+    const param = new URLSearchParams(window.location.search).get('tab');
+    return ['methods', 'members', 'invites', 'transactions', 'payments'].includes(param)
+      ? param
+      : 'methods';
+  });
+
+  function switchAdminTab(tabId) {
+    setActiveTab(tabId);
+    const url = tabId === 'methods' ? '/admin' : `/admin?tab=${tabId}`;
+    if (window.location.pathname + window.location.search !== url) {
+      window.history.replaceState({}, '', url);
+    }
+  }
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
   const [videoFile, setVideoFile] = useState(null);
@@ -681,7 +694,7 @@ export default function AdminPanel({
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => switchAdminTab(tab.id)}
               className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition sm:text-sm ${
                 activeTab === tab.id
                   ? 'bg-gold-400 text-obsidian-950 shadow-gold'

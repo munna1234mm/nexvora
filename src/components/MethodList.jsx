@@ -259,20 +259,18 @@ export default function MethodList({
                 />
 
                 <div className="flex min-w-0 flex-1 items-start gap-4">
-                  {/* Index / Crown / Lock Emblem */}
+                  {/* Premium Crown Emblem for VIP Methods / Shield for Free Methods */}
                   <div
-                    className={`mt-1 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border font-display text-base font-extrabold transition sm:h-14 sm:w-14 ${
+                    className={`mt-1 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border transition sm:h-14 sm:w-14 ${
                       isFreeMethod
                         ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300 group-hover:bg-emerald-400 group-hover:text-obsidian-950'
-                        : canAccess
-                        ? 'border-gold-400/40 bg-gradient-to-br from-gold-400/20 to-gold-600/20 text-gold-300 group-hover:from-gold-400 group-hover:to-gold-600 group-hover:text-white'
-                        : 'border-gold-400/30 bg-obsidian-950 text-gold-400 group-hover:border-gold-400 group-hover:shadow-gold'
+                        : 'border-gold-400/50 bg-gradient-to-br from-gold-400 via-gold-500 to-gold-600 text-white shadow-gold'
                     }`}
                   >
-                    {canAccess ? (
-                      String(idx + 1).padStart(2, '0')
+                    {isFreeMethod ? (
+                      <ShieldCheck className="h-6 w-6" />
                     ) : (
-                      <Lock className="h-5 w-5" />
+                      <Crown className="h-6 w-6 stroke-[2.2]" />
                     )}
                   </div>
 

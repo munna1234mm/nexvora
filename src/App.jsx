@@ -25,6 +25,7 @@ export default function App() {
   const [lang, setLang] = useState(() => getSavedLang());
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
 
+  const [booting, setBooting] = useState(true);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [supportTelegram, setSupportTelegram] = useState(null);
 
@@ -40,7 +41,7 @@ export default function App() {
   const [lockedMethod, setLockedMethod] = useState(null);
 
   const [methods, setMethods] = useState([]);
-  const [loadingMethods, setLoadingMethods] = useState(true);
+  const [loadingMethods, setLoadingMethods] = useState(false);
   const [selectedMethod, setSelectedMethod] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
@@ -55,9 +56,9 @@ export default function App() {
   }
 
   const loadMethods = useCallback(
-    async (demoOverride) => {
+    async (demoOverride, silent = false) => {
       const useDemo = demoOverride ?? isDemoMode;
-      setLoadingMethods(true);
+      if (!silent) setLoadingMethods(true);
       try {
         if (useDemo) {
           setMethods(loadDemoMethods());
@@ -68,12 +69,13 @@ export default function App() {
       } catch (err) {
         console.error('Failed to load methods:', err);
       } finally {
-        setLoadingMethods(false);
+        if (!silent) setLoadingMethods(false);
       }
     },
     [isDemoMode]
   );
 
+  // Initial full-data hydration before revealing UI (zero flicker / zero layout jump on reload)
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -83,25 +85,56 @@ export default function App() {
         setSupportTelegram(health.supportTelegram || health.botUsername || null);
         if (!health.databaseConfigured) {
           setIsDemoMode(true);
-          loadMethods(true);
+          setMethods(loadDemoMethods());
           return;
         }
         setIsDemoMode(false);
-        const [me] = await Promise.all([
+        const [me, list] = await Promise.all([
           fetchCurrentUser().catch(() => null),
-          loadMethods(false),
+          fetchMethods().catch(() => []),
         ]);
-        if (mounted) setUser(me);
+        if (mounted) {
+          setUser(me);
+          setMethods(list);
+        }
       } catch {
         if (!mounted) return;
         setIsDemoMode(true);
-        loadMethods(true);
+        setMethods(loadDemoMethods());
+      } finally {
+        if (mounted) setBooting(false);
       }
     })();
     return () => {
       mounted = false;
     };
   }, []);
+
+  // Silent real-time background sync (every 15s + on tab return) with zero UI flicker
+  useEffect(() => {
+    if (booting || isDemoMode) return;
+    const syncSilently = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const [me, list] = await Promise.all([
+          fetchCurrentUser().catch(() => undefined),
+          fetchMethods().catch(() => undefined),
+        ]);
+        if (me !== undefined) setUser(me);
+        if (Array.isArray(list)) setMethods(list);
+      } catch {
+        // ignore silent background errors
+      }
+    };
+    const interval = setInterval(syncSilently, 15000);
+    window.addEventListener('focus', syncSilently);
+    document.addEventListener('visibilitychange', syncSilently);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', syncSilently);
+      document.removeEventListener('visibilitychange', syncSilently);
+    };
+  }, [booting, isDemoMode]);
 
   useEffect(() => {
     if (!isDemoMode) return;
@@ -182,6 +215,27 @@ export default function App() {
   const canViewSelectedDetail =
     activeView === 'detail' &&
     (loadingDetail || selectedMethod?.access_tier === 'free' || isPremium);
+
+  if (booting) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-obsidian-950 px-4">
+        <div className="relative flex flex-col items-center">
+          <div className="relative h-20 w-20 overflow-hidden rounded-2xl border border-gold-400/50 bg-obsidian-950 shadow-gold">
+            <img
+              src="/nexvora-logo.jpg"
+              alt="Nexvora VIP"
+              className="h-full w-full object-cover"
+            />
+          </div>
+          <div className="mt-5 flex items-center gap-2">
+            <span className="h-2 w-2 animate-bounce rounded-full bg-gold-400 [animation-delay:-0.2s]" />
+            <span className="h-2 w-2 animate-bounce rounded-full bg-gold-500 [animation-delay:-0.1s]" />
+            <span className="h-2 w-2 animate-bounce rounded-full bg-gold-600" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col pb-20 md:pb-0">

@@ -430,6 +430,7 @@ app.post('/api/auth/telegram/start', async (_req, res) => {
       code,
       botUsername: TELEGRAM_BOT_USERNAME,
       telegramUrl: `https://t.me/${TELEGRAM_BOT_USERNAME}?start=login_${code}`,
+      tgDeepLink: `tg://resolve?domain=${TELEGRAM_BOT_USERNAME}&start=login_${code}`,
     });
   } catch (err) {
     console.error('telegram/start error:', err);

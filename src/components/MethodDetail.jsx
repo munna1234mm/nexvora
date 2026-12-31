@@ -88,9 +88,6 @@ export default function MethodDetail({ method, loading, onBack, t }) {
                 {t.vipBadge}
               </span>
             )}
-            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium text-slate-300">
-              {method.category || 'General'}
-            </span>
             <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
               <Calendar className="h-3.5 w-3.5" />
               {formatDate(method.created_at)}

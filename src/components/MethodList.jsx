@@ -39,20 +39,7 @@ export default function MethodList({
   t,
 }) {
   const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('__ALL__');
   const [selectedTier, setSelectedTier] = useState('all');
-
-  const categoryCounts = useMemo(() => {
-    const counts = { __ALL__: methods.length };
-    methods.forEach((m) => {
-      if (m.category) {
-        counts[m.category] = (counts[m.category] || 0) + 1;
-      }
-    });
-    return counts;
-  }, [methods]);
-
-  const categories = useMemo(() => Object.keys(categoryCounts), [categoryCounts]);
 
   const { freeCount, vipCount } = useMemo(() => {
     let free = 0;
@@ -69,16 +56,13 @@ export default function MethodList({
     return methods.filter((m) => {
       const tier = m.access_tier || 'vip';
       const matchesTier = selectedTier === 'all' || tier === selectedTier;
-      const matchesCat =
-        selectedCategory === '__ALL__' || m.category === selectedCategory;
       const matchesQuery =
         !q ||
         m.title?.toLowerCase().includes(q) ||
-        m.category?.toLowerCase().includes(q) ||
         m.summary?.toLowerCase().includes(q);
-      return matchesTier && matchesCat && matchesQuery;
+      return matchesTier && matchesQuery;
     });
-  }, [methods, search, selectedCategory, selectedTier]);
+  }, [methods, search, selectedTier]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-9">
@@ -181,39 +165,6 @@ export default function MethodList({
               </div>
             </div>
 
-            {/* Categories Section */}
-            <div>
-              <p className="mb-2 px-3 text-[10px] font-extrabold uppercase tracking-widest text-slate-500">
-                Categories
-              </p>
-              <div className="space-y-1">
-                {categories.map((cat) => {
-                  const active = selectedCategory === cat;
-                  return (
-                    <button
-                      key={cat}
-                      onClick={() => setSelectedCategory(cat)}
-                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold transition ${
-                        active
-                          ? 'bg-white/10 text-white'
-                          : 'text-slate-400 hover:bg-white/5 hover:text-white'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 truncate">
-                        <Tag className="h-3.5 w-3.5 shrink-0 text-gold-400/70" />
-                        <span className="truncate">
-                          {cat === '__ALL__' ? t.allCategories : cat}
-                        </span>
-                      </span>
-                      <span className="text-[11px] text-slate-500">
-                        {categoryCounts[cat]}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             {/* Upgrade Promo Card inside Sidebar for non-VIP */}
             {!isPremium && (
               <div className="rounded-2xl border border-gold-400/35 bg-gradient-to-br from-gold-400/15 via-obsidian-900 to-gold-600/15 p-4">
@@ -260,9 +211,9 @@ export default function MethodList({
             ))}
           </div>
 
-          {/* Search Bar + Mobile Category Scroll */}
-          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative flex-1">
+          {/* Search Bar */}
+          <div className="mb-5">
+            <div className="relative">
               <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-500" />
               <input
                 type="text"
@@ -271,22 +222,6 @@ export default function MethodList({
                 placeholder={t.searchPlaceholder}
                 className="w-full rounded-xl border border-white/10 bg-obsidian-900/90 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 outline-none transition focus:border-gold-400/60"
               />
-            </div>
-
-            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:hidden">
-              {categories.map((cat) => (
-                <button
-                  key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                    selectedCategory === cat
-                      ? 'border border-gold-400/50 bg-gold-400/20 text-gold-200'
-                      : 'border border-white/10 bg-obsidian-900/70 text-slate-400'
-                  }`}
-                >
-                  {cat === '__ALL__' ? t.allCategories : cat}
-                </button>
-              ))}
             </div>
           </div>
 
@@ -360,10 +295,6 @@ export default function MethodList({
                               VIP EXCLUSIVE
                             </span>
                           )}
-
-                          <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
-                            {method.category || 'General'}
-                          </span>
 
                           {hasVideo && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-gold-400/30 bg-gold-400/10 px-2.5 py-0.5 text-[11px] font-bold text-gold-300">

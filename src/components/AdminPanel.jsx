@@ -1241,40 +1241,19 @@ export default function AdminPanel({
                     </div>
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                        Category
-                      </label>
-                      <select
-                        value={form.category}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, category: e.target.value }))
-                        }
-                        className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white outline-none focus:border-gold-400/60"
-                      >
-                        {CATEGORIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-slate-300">
-                        Short Summary (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={form.summary}
-                        onChange={(e) =>
-                          setForm((p) => ({ ...p, summary: e.target.value }))
-                        }
-                        placeholder="1-line teaser"
-                        className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
-                      />
-                    </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                      Short Summary (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={form.summary}
+                      onChange={(e) =>
+                        setForm((p) => ({ ...p, summary: e.target.value }))
+                      }
+                      placeholder="1-line teaser"
+                      className="w-full rounded-xl border border-white/10 bg-obsidian-900 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-gold-400/60"
+                    />
                   </div>
 
                   <div>
@@ -1431,9 +1410,6 @@ export default function AdminPanel({
                               VIP
                             </span>
                           )}
-                          <span className="rounded bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
-                            {m.category}
-                          </span>
                           {(m.has_video || m.video_url) && (
                             <span className="rounded bg-gold-400/10 px-2 py-0.5 text-[10px] font-semibold text-gold-300">
                               Video

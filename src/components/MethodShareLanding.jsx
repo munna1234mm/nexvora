@@ -68,10 +68,6 @@ export default function MethodShareLanding({
             </span>
           )}
 
-          <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold text-slate-200">
-            {method.category || 'General'}
-          </span>
-
           {hasVideo && (
             <span className="inline-flex items-center gap-1 rounded-full border border-gold-400/40 bg-gold-400/15 px-3 py-1 text-xs font-bold text-gold-200">
               <PlayCircle className="h-3.5 w-3.5" />

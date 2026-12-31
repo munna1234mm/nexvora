@@ -259,7 +259,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col pb-20 md:pb-0">
+    <div className="flex min-h-screen flex-col">
       <Navbar
         user={user}
         activeView={activeView}

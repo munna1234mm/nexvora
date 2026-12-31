@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   Sparkles,
   UserCheck,
+  Crown,
 } from 'lucide-react';
 
 export default function Navbar({
@@ -94,6 +95,18 @@ export default function Navbar({
           >
             <LayoutGrid className="h-4 w-4" />
             <span className="hidden sm:inline">মেথড ভল্ট</span>
+          </button>
+
+          <button
+            onClick={() => setActiveView('pricing')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
+              activeView === 'pricing'
+                ? 'border border-gold-400/40 bg-gold-400/15 text-gold-300'
+                : 'text-slate-300 hover:bg-white/5 hover:text-gold-300'
+            }`}
+          >
+            <Crown className="h-4 w-4 text-gold-400" />
+            <span>প্রাইসিং</span>
           </button>
 
           {isAdmin && (

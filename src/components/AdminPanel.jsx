@@ -36,6 +36,7 @@ const CATEGORIES = [
 const EMPTY_FORM = {
   title: '',
   category: 'মার্কেটিং',
+  access_tier: 'vip',
   summary: '',
   content: '',
   video_url: '',
@@ -111,6 +112,7 @@ export default function AdminPanel({
       setForm({
         title: methodItem.title || '',
         category: methodItem.category || 'সাধারণ',
+        access_tier: methodItem.access_tier || 'vip',
         summary: methodItem.summary || '',
         content: methodItem.content || '',
         video_url: methodItem.video_url || '',
@@ -127,6 +129,7 @@ export default function AdminPanel({
       setForm({
         title: full.title || '',
         category: full.category || 'সাধারণ',
+        access_tier: full.access_tier || 'vip',
         summary: full.summary || '',
         content: full.content || '',
         video_url: full.video_url || '',
@@ -180,6 +183,7 @@ export default function AdminPanel({
       const payload = {
         title: form.title.trim(),
         category: form.category.trim() || 'সাধারণ',
+        access_tier: form.access_tier === 'free' ? 'free' : 'vip',
         summary: form.summary.trim() || null,
         content: form.content.trim(),
         video_url: finalVideoUrl || null,
@@ -374,6 +378,47 @@ export default function AdminPanel({
                   />
                 </div>
 
+                {/* Access Tier: Free Plan vs VIP Paid Plan */}
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+                    কোন প্ল্যানের জন্য এই মেথড? *
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, access_tier: 'free' }))
+                      }
+                      className={`rounded-xl border px-4 py-3 text-left transition ${
+                        form.access_tier === 'free'
+                          ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                          : 'border-white/10 bg-obsidian-900 text-slate-400 hover:border-white/20'
+                      }`}
+                    >
+                      <p className="text-sm font-bold">Free Plan (ফ্রি)</p>
+                      <p className="mt-0.5 text-[11px] opacity-80">
+                        সব ইউজার বিনামূল্যে দেখতে পারবে
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, access_tier: 'vip' }))
+                      }
+                      className={`rounded-xl border px-4 py-3 text-left transition ${
+                        form.access_tier !== 'free'
+                          ? 'border-gold-400/60 bg-gold-400/15 text-gold-200'
+                          : 'border-white/10 bg-obsidian-900 text-slate-400 hover:border-white/20'
+                      }`}
+                    >
+                      <p className="text-sm font-bold">VIP Paid Plan ($20)</p>
+                      <p className="mt-0.5 text-[11px] opacity-80">
+                        শুধুমাত্র VIP পেইড সদস্যদের জন্য
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold text-slate-300">
@@ -543,6 +588,15 @@ export default function AdminPanel({
                       className="rounded-xl border border-white/10 bg-obsidian-900/90 p-3.5"
                     >
                       <div className="mb-1 flex items-center gap-2">
+                        {m.access_tier === 'free' ? (
+                          <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                            FREE
+                          </span>
+                        ) : (
+                          <span className="rounded bg-gold-400/15 px-2 py-0.5 text-[10px] font-bold text-gold-300">
+                            VIP
+                          </span>
+                        )}
                         <span className="rounded bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
                           {m.category}
                         </span>

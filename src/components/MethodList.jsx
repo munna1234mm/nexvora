@@ -33,10 +33,12 @@ export default function MethodList({
   isAdmin,
   onSelectMethod,
   onOpenAuth,
+  onOpenPricing,
   user,
 }) {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('সব');
+  const [selectedTier, setSelectedTier] = useState('all'); // 'all' | 'free' | 'vip'
 
   const categories = useMemo(() => {
     const set = new Set(['সব']);
@@ -49,6 +51,8 @@ export default function MethodList({
   const filteredMethods = useMemo(() => {
     const q = search.trim().toLowerCase();
     return methods.filter((m) => {
+      const tier = m.access_tier || 'vip';
+      const matchesTier = selectedTier === 'all' || tier === selectedTier;
       const matchesCat =
         selectedCategory === 'সব' || m.category === selectedCategory;
       const matchesQuery =
@@ -56,9 +60,9 @@ export default function MethodList({
         m.title?.toLowerCase().includes(q) ||
         m.category?.toLowerCase().includes(q) ||
         m.summary?.toLowerCase().includes(q);
-      return matchesCat && matchesQuery;
+      return matchesTier && matchesCat && matchesQuery;
     });
-  }, [methods, search, selectedCategory]);
+  }, [methods, search, selectedCategory, selectedTier]);
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
@@ -124,14 +128,40 @@ export default function MethodList({
                 <span>Login with Telegram</span>
               </button>
             ) : (
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-gold-400/30 bg-gold-400/10 px-3.5 py-1.5 text-xs font-semibold text-gold-300">
+              <button
+                onClick={onOpenPricing}
+                className="gold-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold shadow-gold"
+              >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>VIP মেম্বারশিপ সক্রিয় নেই (প্রাইসিং শীঘ্রই)</span>
-              </div>
+                <span>VIP লাইফটাইম নিন ($40 → $20)</span>
+              </button>
             )}
           </div>
         </div>
       </section>
+
+      {/* Plan Filter Tabs (All / Free / VIP) */}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        {[
+          { id: 'all', label: 'সব মেথড' },
+          { id: 'free', label: 'ফ্রি প্ল্যান (Free)' },
+          { id: 'vip', label: 'VIP প্রিমিয়াম' },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setSelectedTier(tab.id)}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+              selectedTier === tab.id
+                ? tab.id === 'free'
+                  ? 'bg-emerald-500 text-obsidian-950'
+                  : 'bg-gold-400 text-obsidian-950'
+                : 'border border-white/10 bg-obsidian-900 text-slate-300 hover:border-gold-400/40 hover:text-white'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
       {/* Search & Category Filter */}
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -185,6 +215,8 @@ export default function MethodList({
         <div className="space-y-3.5">
           {filteredMethods.map((method, idx) => {
             const hasVideo = Boolean(method.has_video || method.video_url);
+            const isFreeMethod = method.access_tier === 'free';
+            const canAccess = isFreeMethod || isPremium;
             return (
               <button
                 key={method.id}
@@ -195,12 +227,14 @@ export default function MethodList({
                   {/* Number / Lock Badge */}
                   <div
                     className={`mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border font-display text-sm font-bold transition ${
-                      isPremium
+                      isFreeMethod
+                        ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300 group-hover:bg-emerald-400 group-hover:text-obsidian-950'
+                        : canAccess
                         ? 'border-gold-400/30 bg-gold-400/10 text-gold-300 group-hover:bg-gold-400 group-hover:text-obsidian-950'
                         : 'border-white/10 bg-obsidian-800 text-slate-400 group-hover:border-gold-400/40 group-hover:text-gold-300'
                     }`}
                   >
-                    {isPremium ? (
+                    {canAccess ? (
                       String(idx + 1).padStart(2, '0')
                     ) : (
                       <Lock className="h-4 w-4" />
@@ -209,6 +243,17 @@ export default function MethodList({
 
                   <div className="min-w-0 flex-1">
                     <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                      {isFreeMethod ? (
+                        <span className="rounded-md border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-300">
+                          FREE প্ল্যান
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-gold-400/30 bg-gold-400/15 px-2 py-0.5 text-[11px] font-bold text-gold-300">
+                          <Crown className="h-3 w-3" />
+                          VIP
+                        </span>
+                      )}
+
                       <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] font-medium text-slate-300">
                         {method.category || 'সাধারণ'}
                       </span>
@@ -247,12 +292,12 @@ export default function MethodList({
                 <div className="flex shrink-0 items-center gap-2">
                   <span
                     className={`hidden rounded-xl px-3 py-1.5 text-xs font-semibold transition sm:inline-flex sm:items-center sm:gap-1 ${
-                      isPremium
+                      canAccess
                         ? 'bg-white/5 text-slate-200 group-hover:bg-gold-400 group-hover:text-obsidian-950'
                         : 'border border-gold-400/25 bg-gold-400/10 text-gold-300'
                     }`}
                   >
-                    {isPremium ? 'বিস্তারিত দেখুন' : 'VIP লকড'}
+                    {canAccess ? 'বিস্তারিত দেখুন' : 'VIP লকড'}
                   </span>
                   <ChevronRight className="h-5 w-5 text-slate-500 transition group-hover:translate-x-1 group-hover:text-gold-300" />
                 </div>

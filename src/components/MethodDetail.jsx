@@ -79,10 +79,16 @@ export default function MethodDetail({ method, loading, onBack }) {
         {/* Header */}
         <div className="border-b border-white/10 p-6 sm:p-8">
           <div className="mb-3 flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1 rounded-full border border-gold-400/30 bg-gold-400/15 px-3 py-1 text-xs font-bold text-gold-300">
-              <Crown className="h-3.5 w-3.5" />
-              VIP মেথড
-            </span>
+            {method.access_tier === 'free' ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-400/15 px-3 py-1 text-xs font-bold text-emerald-300">
+                FREE প্ল্যান মেথড
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full border border-gold-400/30 bg-gold-400/15 px-3 py-1 text-xs font-bold text-gold-300">
+                <Crown className="h-3.5 w-3.5" />
+                VIP মেথড
+              </span>
+            )}
             <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium text-slate-300">
               {method.category || 'সাধারণ'}
             </span>

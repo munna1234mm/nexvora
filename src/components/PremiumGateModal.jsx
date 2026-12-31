@@ -6,6 +6,7 @@ export default function PremiumGateModal({
   user,
   onClose,
   onOpenAuth,
+  onOpenPricing,
 }) {
   if (!method) return null;
 
@@ -76,17 +77,20 @@ export default function PremiumGateModal({
             <div className="flex items-center gap-2 rounded-xl border border-gold-400/25 bg-gold-400/10 px-4 py-3 text-xs text-gold-200">
               <Sparkles className="h-4 w-4 shrink-0 text-gold-400" />
               <span>
-                প্রাইসিং ও অটো-পেমেন্ট পেজ খুব শীঘ্রই যুক্ত হচ্ছে! আপাতত VIP
-                অ্যাক্সেস চালু করতে অ্যাডমিনের সাথে যোগাযোগ করুন।
+                সীমিত সময়ের অফার! $40-এর পরিবর্তে মাত্র $20 একবার পেমেন্টেই আজীবন
+                VIP অ্যাক্সেস + প্রাইভেট টেলিগ্রাম গ্রুপ!
               </span>
             </div>
             <div className="flex flex-col gap-2.5 sm:flex-row">
               <button
-                disabled
-                className="flex flex-1 cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-gold-400/40 to-gold-600/40 py-3 text-sm font-bold text-gold-200"
+                onClick={() => {
+                  onClose();
+                  onOpenPricing?.();
+                }}
+                className="gold-btn flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm shadow-gold"
               >
                 <Crown className="h-4 w-4" />
-                <span>VIP প্রাইসিং প্ল্যান (শীঘ্রই আসছে)</span>
+                <span>মাত্র $20 দিয়ে VIP লাইফটাইম নিন</span>
               </button>
               <button
                 onClick={onClose}

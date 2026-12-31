@@ -146,6 +146,7 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     telegramConfigured: Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_BOT_USERNAME),
     botUsername: TELEGRAM_BOT_USERNAME || null,
+    supportTelegram: (process.env.ADMIN_TELEGRAM_USERNAME || TELEGRAM_BOT_USERNAME || '').replace(/^@/, '') || null,
     databaseConfigured: Boolean(pool),
   });
 });
@@ -324,7 +325,7 @@ app.get('/api/auth/me', optionalAuth, (req, res) => {
 });
 
 // ============================================================
-// Methods API (Titles public, Full content & Video VIP-only)
+// Methods API (Titles public, Free methods open, VIP methods protected)
 // ============================================================
 app.get('/api/methods', optionalAuth, async (req, res) => {
   if (!pool) return res.status(500).json({ error: 'Database not configured' });
@@ -332,6 +333,7 @@ app.get('/api/methods', optionalAuth, async (req, res) => {
     const isAdmin = req.user?.role === 'admin';
     const { rows } = await pool.query(
       `select id, title, category, summary,
+              coalesce(access_tier, 'vip') as access_tier,
               (video_url is not null and video_url <> '') as has_video,
               is_published, created_at
        from public.methods
@@ -348,21 +350,28 @@ app.get('/api/methods', optionalAuth, async (req, res) => {
 
 app.get('/api/methods/:id', optionalAuth, async (req, res) => {
   if (!pool) return res.status(500).json({ error: 'Database not configured' });
-  const isAllowed = Boolean(req.user?.is_premium || req.user?.role === 'admin');
-  if (!isAllowed) {
-    return res
-      .status(403)
-      .json({ error: 'এই মেথডের বিস্তারিত দেখার জন্য VIP মেম্বারশিপ প্রয়োজন।' });
-  }
   try {
     const { rows } = await pool.query(
       `select * from public.methods where id = $1`,
       [req.params.id]
     );
-    if (!rows[0]) {
+    const method = rows[0];
+    if (!method) {
       return res.status(404).json({ error: 'মেথডটি পাওয়া যায়নি।' });
     }
-    res.json({ method: rows[0] });
+
+    const isFreeMethod = method.access_tier === 'free';
+    const isPremiumOrAdmin = Boolean(
+      req.user?.is_premium || req.user?.role === 'admin'
+    );
+
+    if (!isFreeMethod && !isPremiumOrAdmin) {
+      return res
+        .status(403)
+        .json({ error: 'এই মেথডের বিস্তারিত দেখার জন্য VIP মেম্বারশিপ প্রয়োজন।' });
+    }
+
+    res.json({ method });
   } catch (err) {
     console.error('GET /api/methods/:id error:', err);
     res.status(500).json({ error: 'মেথডের বিস্তারিত লোড করা যায়নি।' });
@@ -419,15 +428,24 @@ app.post(
 
 app.post('/api/admin/methods', optionalAuth, requireAdmin, async (req, res) => {
   if (!pool) return res.status(500).json({ error: 'Database not configured' });
-  const { title, category, summary, content, video_url, video_path, is_published } =
-    req.body;
+  const {
+    title,
+    category,
+    summary,
+    content,
+    video_url,
+    video_path,
+    is_published,
+    access_tier,
+  } = req.body;
   if (!title?.trim() || !content?.trim()) {
     return res.status(400).json({ error: 'টাইটেল এবং বিস্তারিত অবশ্যই লিখতে হবে।' });
   }
+  const tier = access_tier === 'free' ? 'free' : 'vip';
   try {
     const { rows } = await pool.query(
-      `insert into public.methods (title, category, summary, content, video_url, video_path, is_published, created_by)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)
+      `insert into public.methods (title, category, summary, content, video_url, video_path, is_published, access_tier, created_by)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        returning *`,
       [
         title.trim(),
@@ -437,6 +455,7 @@ app.post('/api/admin/methods', optionalAuth, requireAdmin, async (req, res) => {
         video_url?.trim() || null,
         video_path || null,
         is_published ?? true,
+        tier,
         req.user.id,
       ]
     );
@@ -449,14 +468,23 @@ app.post('/api/admin/methods', optionalAuth, requireAdmin, async (req, res) => {
 
 app.put('/api/admin/methods/:id', optionalAuth, requireAdmin, async (req, res) => {
   if (!pool) return res.status(500).json({ error: 'Database not configured' });
-  const { title, category, summary, content, video_url, video_path, is_published } =
-    req.body;
+  const {
+    title,
+    category,
+    summary,
+    content,
+    video_url,
+    video_path,
+    is_published,
+    access_tier,
+  } = req.body;
+  const tier = access_tier === 'free' ? 'free' : 'vip';
   try {
     const { rows } = await pool.query(
       `update public.methods
        set title = $1, category = $2, summary = $3, content = $4,
-           video_url = $5, video_path = $6, is_published = $7, updated_at = now()
-       where id = $8
+           video_url = $5, video_path = $6, is_published = $7, access_tier = $8, updated_at = now()
+       where id = $9
        returning *`,
       [
         title?.trim(),
@@ -466,6 +494,7 @@ app.put('/api/admin/methods/:id', optionalAuth, requireAdmin, async (req, res) =
         video_url?.trim() || null,
         video_path || null,
         is_published ?? true,
+        tier,
         req.params.id,
       ]
     );

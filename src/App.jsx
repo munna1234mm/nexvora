@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   fetchHealth,
   fetchCurrentUser,
@@ -15,11 +15,13 @@ import Navbar from './components/Navbar';
 import MethodList from './components/MethodList';
 import MethodDetail from './components/MethodDetail';
 import AdminPanel from './components/AdminPanel';
+import PricingPage from './components/PricingPage';
 import AuthModal from './components/AuthModal';
 import PremiumGateModal from './components/PremiumGateModal';
 
 export default function App() {
   const [isDemoMode, setIsDemoMode] = useState(false);
+  const [supportTelegram, setSupportTelegram] = useState(null);
 
   // Auth state (Telegram VIP User)
   const [user, setUser] = useState(null);
@@ -27,7 +29,7 @@ export default function App() {
   const [demoProfiles, setDemoProfiles] = useState(DEFAULT_DEMO_PROFILES);
 
   // Navigation & Modals
-  const [activeView, setActiveView] = useState('vault'); // 'vault' | 'detail' | 'admin'
+  const [activeView, setActiveView] = useState('vault'); // 'vault' | 'detail' | 'pricing' | 'admin'
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [lockedMethod, setLockedMethod] = useState(null);
 
@@ -37,22 +39,25 @@ export default function App() {
   const [selectedMethod, setSelectedMethod] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const loadMethods = useCallback(async (demoOverride) => {
-    const useDemo = demoOverride ?? isDemoMode;
-    setLoadingMethods(true);
-    try {
-      if (useDemo) {
-        setMethods(loadDemoMethods());
-      } else {
-        const list = await fetchMethods();
-        setMethods(list);
+  const loadMethods = useCallback(
+    async (demoOverride) => {
+      const useDemo = demoOverride ?? isDemoMode;
+      setLoadingMethods(true);
+      try {
+        if (useDemo) {
+          setMethods(loadDemoMethods());
+        } else {
+          const list = await fetchMethods();
+          setMethods(list);
+        }
+      } catch (err) {
+        console.error('Failed to load methods:', err);
+      } finally {
+        setLoadingMethods(false);
       }
-    } catch (err) {
-      console.error('Failed to load methods:', err);
-    } finally {
-      setLoadingMethods(false);
-    }
-  }, [isDemoMode]);
+    },
+    [isDemoMode]
+  );
 
   // Bootstrap: check if Express backend is reachable
   useEffect(() => {
@@ -61,6 +66,7 @@ export default function App() {
       try {
         const health = await fetchHealth();
         if (!mounted) return;
+        setSupportTelegram(health.supportTelegram || health.botUsername || null);
         if (!health.databaseConfigured) {
           setIsDemoMode(true);
           loadMethods(true);
@@ -96,7 +102,7 @@ export default function App() {
       if (activeView === 'admin') setActiveView('vault');
     } else {
       setUser(demoProfiles[2]);
-      if (activeView === 'admin' || activeView === 'detail') {
+      if (activeView === 'admin') {
         setActiveView('vault');
       }
     }
@@ -105,8 +111,19 @@ export default function App() {
   const isAdmin = user?.role === 'admin';
   const isPremium = Boolean(user?.is_premium || isAdmin);
 
+  const { freeMethodCount, vipMethodCount } = useMemo(() => {
+    let free = 0;
+    let vip = 0;
+    methods.forEach((m) => {
+      if (m.access_tier === 'free') free += 1;
+      else vip += 1;
+    });
+    return { freeMethodCount: free, vipMethodCount: vip };
+  }, [methods]);
+
   async function handleSelectMethod(methodSummary) {
-    if (!isPremium) {
+    const isFreeMethod = methodSummary.access_tier === 'free';
+    if (!isFreeMethod && !isPremium) {
       setLockedMethod(methodSummary);
       return;
     }
@@ -149,6 +166,10 @@ export default function App() {
     }
   }
 
+  const canViewSelectedDetail =
+    activeView === 'detail' &&
+    (loadingDetail || selectedMethod?.access_tier === 'free' || isPremium);
+
   return (
     <div className="flex min-h-screen flex-col">
       <Navbar
@@ -172,7 +193,17 @@ export default function App() {
             demoProfiles={demoProfiles}
             onUpdateDemoProfiles={setDemoProfiles}
           />
-        ) : activeView === 'detail' && isPremium ? (
+        ) : activeView === 'pricing' ? (
+          <PricingPage
+            user={user}
+            isPremium={isPremium}
+            freeMethodCount={freeMethodCount}
+            vipMethodCount={vipMethodCount}
+            supportTelegram={supportTelegram}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onGoToVault={() => setActiveView('vault')}
+          />
+        ) : canViewSelectedDetail ? (
           <MethodDetail
             method={selectedMethod}
             loading={loadingDetail}
@@ -186,6 +217,10 @@ export default function App() {
             isAdmin={isAdmin}
             onSelectMethod={handleSelectMethod}
             onOpenAuth={() => setAuthModalOpen(true)}
+            onOpenPricing={() => {
+              setActiveView('pricing');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             user={user}
           />
         )}
@@ -222,6 +257,10 @@ export default function App() {
         user={user}
         onClose={() => setLockedMethod(null)}
         onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenPricing={() => {
+          setActiveView('pricing');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
       />
     </div>
   );

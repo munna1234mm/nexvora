@@ -23,6 +23,15 @@ let TELEGRAM_BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || '')
   .replace(/^@/, '');
 const JWT_SECRET =
   process.env.JWT_SECRET?.trim() || 'nexvora-vip-secret-change-in-render';
+const TELEGRAM_WEBHOOK_SECRET =
+  process.env.TELEGRAM_WEBHOOK_SECRET?.trim() ||
+  (TELEGRAM_BOT_TOKEN
+    ? crypto
+        .createHmac('sha256', JWT_SECRET)
+        .update(`tg-webhook:${TELEGRAM_BOT_TOKEN}`)
+        .digest('hex')
+        .slice(0, 48)
+    : '');
 const ADMIN_TELEGRAM_IDS = (process.env.ADMIN_TELEGRAM_ID || '')
   .split(',')
   .map((s) => s.trim())
@@ -337,11 +346,14 @@ async function setupTelegramBot() {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: webhookUrl }),
+          body: JSON.stringify({
+            url: webhookUrl,
+            secret_token: TELEGRAM_WEBHOOK_SECRET,
+          }),
         }
       );
       const data = await res.json();
-      console.log('[Telegram] setWebhook result:', data);
+      console.log('[Telegram] setWebhook (secured with secret_token):', data);
     } catch (err) {
       console.error('[Telegram] setWebhook failed:', err.message);
     }
@@ -500,15 +512,36 @@ app.get('/api/auth/telegram/status/:code', async (req, res) => {
 
   try {
     const { code } = req.params;
-    const { rows } = await pool.query(
-      `select s.code, s.status, s.expires_at,
-              u.id, u.telegram_id, u.telegram_username, u.full_name, u.avatar_file_id, u.role, u.is_premium
-       from public.telegram_login_sessions s
-       left join public.vip_users u on u.id = s.user_id
-       where s.code = $1`,
+    // Atomically consume an approved session in ONE query (prevents race conditions!)
+    const consumedRes = await pool.query(
+      `update public.telegram_login_sessions
+       set status = 'consumed'
+       where code = $1 and status = 'approved' and expires_at > now()
+       returning user_id`,
       [code]
     );
 
+    if (consumedRes.rows[0]?.user_id) {
+      const uRes = await pool.query(
+        `select id, telegram_id, telegram_username, full_name, avatar_file_id, role, is_premium
+         from public.vip_users where id = $1`,
+        [consumedRes.rows[0].user_id]
+      );
+      const user = formatUser(uRes.rows[0]);
+      if (user) {
+        const token = jwt.sign(
+          { sub: user.id, tg: user.telegram_id, role: user.role },
+          JWT_SECRET,
+          { expiresIn: '30d' }
+        );
+        return res.json({ status: 'approved', token, user });
+      }
+    }
+
+    const { rows } = await pool.query(
+      `select status, expires_at from public.telegram_login_sessions where code = $1`,
+      [code]
+    );
     const session = rows[0];
     if (!session) return res.status(404).json({ status: 'not_found' });
     if (
@@ -517,23 +550,7 @@ app.get('/api/auth/telegram/status/:code', async (req, res) => {
     ) {
       return res.json({ status: 'expired' });
     }
-    if (session.status !== 'approved' || !session.id) {
-      return res.json({ status: session.status });
-    }
-
-    await pool.query(
-      `update public.telegram_login_sessions set status = 'consumed' where code = $1`,
-      [code]
-    );
-
-    const user = formatUser(session);
-    const token = jwt.sign(
-      { sub: user.id, tg: user.telegram_id, role: user.role },
-      JWT_SECRET,
-      { expiresIn: '30d' }
-    );
-
-    res.json({ status: 'approved', token, user });
+    return res.json({ status: session.status });
   } catch (err) {
     console.error('telegram/status error:', err);
     res.status(500).json({ error: 'Failed to check login status.' });
@@ -541,6 +558,19 @@ app.get('/api/auth/telegram/status/:code', async (req, res) => {
 });
 
 app.post('/api/telegram/webhook', async (req, res) => {
+  // STRICT SECURITY CHECK: Only accept genuine Telegram Bot API webhook requests
+  if (TELEGRAM_WEBHOOK_SECRET) {
+    const headerSecret = String(
+      req.headers['x-telegram-bot-api-secret-token'] || ''
+    );
+    const a = Buffer.from(headerSecret);
+    const b = Buffer.from(TELEGRAM_WEBHOOK_SECRET);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      console.warn('[Security] Blocked spoofed /api/telegram/webhook request!');
+      return res.sendStatus(403);
+    }
+  }
+
   res.sendStatus(200);
   try {
     if (req.body?.message) {
@@ -1362,7 +1392,7 @@ app.post('/api/payments/verify', optionalAuth, async (req, res) => {
   }
 
   const network = String(req.body?.network || '').toUpperCase();
-  const txid = String(req.body?.txid || '').trim();
+  const txid = String(req.body?.txid || '').trim().toLowerCase();
 
   if (!['BINANCE_PAY', 'BEP20', 'ERC20', 'TRC20'].includes(network)) {
     return res.status(400).json({
@@ -1393,6 +1423,11 @@ app.post('/api/payments/verify', optionalAuth, async (req, res) => {
       if (existing.status === 'verified') {
         return res.status(409).json({
           error: 'This Transaction ID has already been verified and used.',
+        });
+      }
+      if (existing.status === 'rejected') {
+        return res.status(409).json({
+          error: 'This Transaction ID was rejected and cannot be resubmitted.',
         });
       }
       if (existing.user_id !== req.user.id) {
@@ -1979,23 +2014,33 @@ app.post('/api/invites/:code/redeem', optionalAuth, async (req, res) => {
   if (!req.user) {
     return res.status(401).json({ error: 'Please login with Telegram first.' });
   }
+  const client = await pool.connect();
   try {
-    const { rows } = await pool.query(
-      `select * from public.vip_invite_links where code = $1`,
+    await client.query('begin');
+
+    // Lock the invite row for update (prevents ALL parallel race conditions!)
+    const { rows } = await client.query(
+      `select * from public.vip_invite_links where code = $1 for update`,
       [req.params.code]
     );
     const inv = rows[0];
     if (!inv || !inv.is_active) {
-      return res.status(400).json({ error: 'This VIP invite link is invalid or disabled.' });
+      await client.query('rollback');
+      return res
+        .status(400)
+        .json({ error: 'This VIP invite link is invalid or disabled.' });
     }
 
-    // Check if this user already redeemed this invite
-    const alreadyRes = await pool.query(
+    const alreadyRes = await client.query(
       `select id from public.vip_invite_redemptions where invite_id = $1 and user_id = $2`,
       [inv.id, req.user.id]
     );
     if (alreadyRes.rows[0]) {
-      const uRes = await pool.query('select * from public.vip_users where id = $1', [req.user.id]);
+      await client.query('rollback');
+      const uRes = await pool.query(
+        'select * from public.vip_users where id = $1',
+        [req.user.id]
+      );
       return res.json({
         ok: true,
         alreadyRedeemed: true,
@@ -2005,22 +2050,27 @@ app.post('/api/invites/:code/redeem', optionalAuth, async (req, res) => {
     }
 
     if (inv.max_uses > 0 && inv.used_count >= inv.max_uses) {
-      return res.status(400).json({ error: 'This VIP invite link has already been used up.' });
+      await client.query('rollback');
+      return res
+        .status(400)
+        .json({ error: 'This VIP invite link has already been used up.' });
     }
 
-    await pool.query(
+    await client.query(
       `insert into public.vip_invite_redemptions (invite_id, user_id) values ($1, $2)`,
       [inv.id, req.user.id]
     );
-    await pool.query(
+    await client.query(
       `update public.vip_invite_links set used_count = used_count + 1 where id = $1`,
       [inv.id]
     );
 
-    const uRes = await pool.query(
+    const uRes = await client.query(
       `update public.vip_users set is_premium = true, updated_at = now() where id = $1 returning *`,
       [req.user.id]
     );
+    await client.query('commit');
+
     const upgraded = formatUser(uRes.rows[0]);
 
     if (upgraded) {
@@ -2038,8 +2088,11 @@ app.post('/api/invites/:code/redeem', optionalAuth, async (req, res) => {
       message: 'VIP Lifetime Membership automatically activated via Invite Link!',
     });
   } catch (err) {
+    await client.query('rollback').catch(() => {});
     console.error('POST /api/invites/:code/redeem error:', err);
     res.status(500).json({ error: 'Failed to redeem VIP invite link.' });
+  } finally {
+    client.release();
   }
 });
 
